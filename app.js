@@ -48,6 +48,14 @@ function nomMois(m, court = false) {
   const s = new Date(a, mo - 1, 1).toLocaleDateString("fr-FR", court ? { month: "short" } : { month: "long", year: "numeric" });
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+function quand(iso) {
+  const d = new Date(iso);
+  const heure = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const jour = isoDate(d);
+  if (jour === aujourdhui()) return `aujourd’hui à ${heure}`;
+  if (jour === isoDate(new Date(Date.now() - 86400000))) return `hier à ${heure}`;
+  return `le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} à ${heure}`;
+}
 const dateCourte = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 function lireMontant(s) {
   const n = parseFloat(String(s).replace(/\s/g, "").replace(",", "."));
@@ -126,7 +134,7 @@ function apiSupabase() {
       for (let i = 0; i < liste.length; i += 500) ok(await sb.from("operations").insert(liste.slice(i, i + 500)));
     },
     async supprimerOperation(id) { ok(await sb.from("operations").delete().eq("id", id)); },
-    async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites, jeton_reception").maybeSingle()); },
+    async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites, jeton_reception, releve_le").maybeSingle()); },
     async regenererJeton() { return ok(await sb.rpc("regenerer_jeton")); },
     async majParametres(champs) { ok(await sb.from("parametres").update(champs).eq("user_id", uid)); },
     async budgets() { return ok(await sb.from("budgets").select("*")); },
@@ -543,7 +551,9 @@ function vueWishlist() {
       <button class="btn-plus" type="button" data-action="souhait-manuel" aria-label="Ajouter un article à la main">${ICONES.ajout}</button></header>
     <div class="bloc-tete"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prixRond(total)}</span>` : ""}</div>
     ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>
-      <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.</p>`
+      <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.${etat.params?.releve_le
+        ? ` Prix et stock relevés par ton iPhone ${quand(etat.params.releve_le)}.` : ""}</p>
+      ${etat.params?.releve_le ? "" : `<button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="raccourci">Suivre le prix et le stock chaque jour</button>`}`
       : `<div class="vide"><strong>Ta wishlist est vide</strong>Sur la page d’un article, touche le favori « → Wishlist » dans Safari, ou ajoute-le à la main avec le bouton +.
         <button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="favori">Installer le favori Safari</button></div>`}
     ${achetes.length ? `<button class="btn-lien" data-action="voir-achetes">${etat.voirAchetes ? "Masquer" : "Voir"} ${pluriel(achetes.length, "article acheté", "articles achetés")}</button>
@@ -624,11 +634,12 @@ function suiviSouhait(w) {
   }
   if (w.en_stock != null) lignes.push(w.en_stock ? "En stock lors de la dernière vérification." : "Épuisé lors de la dernière vérification.");
   if (w.verifie_le) {
-    const d = new Date(w.verifie_le);
-    lignes.push(`Vérifié le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`);
+    lignes.push(`Vérifié ${quand(w.verifie_le)}.`);
   }
   if (w.url && w.verif_statut === "bloque") {
-    lignes.push("Ce site bloque la vérification automatique : touche le favori « → Wishlist » sur la page de l’article pour mettre à jour le prix et le stock.");
+    lignes.push("Ce site a refusé la dernière lecture automatique. Touche le favori « → Wishlist » sur la page de l’article pour mettre à jour le prix et le stock.");
+  } else if (w.url && w.verif_statut === "erreur") {
+    lignes.push("La dernière lecture de la page n’a trouvé ni le prix ni le stock.");
   }
   return lignes.length ? `<div class="suivi-souhait">${lignes.map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : "";
 }
@@ -696,6 +707,35 @@ function vueReglages() {
       <div class="rangee"><button class="btn btn-petit btn-principal" type="submit">Enregistrer le budget</button></div>
     </form>
     <p class="note">Tu peux aussi fixer un budget différent pour un mois précis depuis l’accueil.</p>
+  </section>
+
+  <section class="carte" id="raccourci">
+    <h3>Suivi du prix et du stock, chaque jour</h3>
+    <p>Un raccourci sur ton iPhone ouvre chaque jour les pages de ta wishlist, comme tu le ferais, et envoie le prix et le stock à l’app. Ça marche aussi pour les sites qui refusent la lecture depuis le serveur, comme Sézane. Plus besoin de repasser par Safari.</p>
+    <p class="statut-raccourci ${p.releve_le ? "actif" : ""}">${p.releve_le ? `Dernier passage du raccourci : ${quand(p.releve_le)}.` : "Raccourci pas encore installé."}</p>
+    <h4>Créer le raccourci (une seule fois)</h4>
+    <ol class="etapes">
+      <li>Touche « Copier l’adresse du raccourci » ci-dessous.</li>
+      <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Suivi wishlist ».</li>
+      <li>Ajoute l’action « Obtenir le contenu de l’URL » et colle l’adresse à la place de « URL ».</li>
+      <li>Ajoute « Diviser le texte » : « Contenu de l’URL » par « Nouvelles lignes ».</li>
+      <li>Ajoute « Répéter avec chaque » sur « Texte divisé ». Dans la boucle, ajoute deux actions :
+        <ul>
+          <li>« Obtenir le contenu de l’URL », avec « Élément répété » comme URL ;</li>
+          <li>« Obtenir le contenu de l’URL », avec l’adresse copiée. Touche « Afficher plus » : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Élément répété », puis corps de la requête « Fichier » avec « Contenu de l’URL » (celui de l’action juste au-dessus).</li>
+        </ul></li>
+      <li>Touche ▶ pour l’essayer. Raccourcis demande l’accès à chaque site : choisis « Toujours autoriser ». Reviens ici : l’heure du passage s’affiche en haut.</li>
+    </ol>
+    <h4>Le lancer tout seul chaque jour</h4>
+    <ol class="etapes">
+      <li>Dans Raccourcis, onglet « Automatisation », touche + puis « Heure de la journée ».</li>
+      <li>Choisis une heure, « Quotidiennement », puis « Exécuter immédiatement ».</li>
+      <li>Choisis le raccourci « Suivi wishlist ».</li>
+    </ol>
+    <div class="rangee">
+      <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? `${CONFIG.url}/functions/v1/wishlist-releve?t=${p.jeton_reception}` : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier l’adresse du raccourci</button>
+    </div>
+    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Si un site refuse aussi le raccourci, l’article l’indique dans sa fiche : le favori reste alors la solution pour ce site. Après un article ajouté depuis un nouveau site, lance le raccourci une fois à la main pour autoriser ce site.</p>
   </section>
 
   <section class="carte" id="favori">
@@ -1161,12 +1201,12 @@ const actions = {
   regenerer: async (el) => {
     if (el.dataset.confirme !== "1") {
       el.dataset.confirme = "1";
-      el.textContent = "Confirmer : l’ancien favori cessera de marcher";
+      el.textContent = "Confirmer : l’ancien favori et le raccourci cesseront de marcher";
       return;
     }
     try {
       await api.regenererJeton();
-      toast("Nouvelle clé créée : recopie le code du favori dans Safari");
+      toast("Nouvelle clé créée : recopie le favori et l’adresse du raccourci");
       await recharger();
     } catch (e) { toast(traduire(e).message); }
   },
