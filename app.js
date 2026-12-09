@@ -1,12 +1,10 @@
-// Suivi mode : achats et ventes de mode, dressing Vinted.
+// Suivi mode : achats et ventes de mode.
 // Web app installable (PWA), données dans Supabase.
 
 const CONFIG = {
   url: "https://omozmjjoswzmzypzpamf.supabase.co",
   cle: "sb_publishable_BBWDqY1cP0oHYxnTlQ1Z4w_C2X50XHU",
 };
-const FONCTIONS = CONFIG.url + "/functions/v1";
-const HOTE = CONFIG.url.replace("https://", "");
 const TAXONOMIE = {
   "Hauts": ["T-shirts", "Chemises et blouses", "Tops et débardeurs", "Sweats"],
   "Pulls et gilets": ["Pulls", "Gilets", "Pulls sans manches"],
@@ -21,54 +19,53 @@ const TAXONOMIE = {
 };
 const MARQUES = ["Sézane", "Mango", "Promod", "Petit Bateau", "Zara", "H&M", "Octobre Éditions", "Monoprix"]
   .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
+const PERIODES = [["mois", "Mois"], ["3", "3 mois"], ["6", "6 mois"], ["12", "12 mois"]];
+const COLONNES_CSV = ["date", "type", "montant", "marque", "categorie", "sous_categorie", "offert", "vinted", "notes"];
 
 // ---------------------------------------------------------------- Outils
 
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const eurosRonds = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const prix = (n) => euros.format(Number(n) || 0);
-const prixSigne = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + euros.format(Math.abs(n));
+const signe = (n) => (n > 0 ? "+" : n < 0 ? "−" : "");
+const prixSigne = (n) => signe(n) + euros.format(Math.abs(n));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const normaliser = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const somme = (liste, f) => liste.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+const classeSigne = (n) => (n > 0 ? "vente" : n < 0 ? "achat" : "");
 
-function aujourdhui() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const aujourdhui = () => isoDate(new Date());
 const moisCourant = () => aujourdhui().slice(0, 7);
 function decalerMois(m, n) {
   const [a, mo] = m.split("-").map(Number);
-  const d = new Date(a, mo - 1 + n, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return isoDate(new Date(a, mo - 1 + n, 1)).slice(0, 7);
 }
 function nomMois(m, court = false) {
   const [a, mo] = m.split("-").map(Number);
   const s = new Date(a, mo - 1, 1).toLocaleDateString("fr-FR", court ? { month: "short" } : { month: "long", year: "numeric" });
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-const dateCourte = (iso) => new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
-const dateHeure = (iso) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-function depuis(iso) {
-  const j = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  if (j <= 0) return "aujourd’hui";
-  if (j === 1) return "hier";
-  return `il y a ${j} jours`;
-}
+const dateCourte = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 function lireMontant(s) {
   const n = parseFloat(String(s).replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 }
+// Marque saisie librement → orthographe de la liste quand elle y figure
+const marqueCanonique = (m) => (m ? MARQUES.find((x) => normaliser(x) === normaliser(m)) ?? String(m).trim() : null);
 
 const ICONES = {
   accueil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>',
   operations: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>',
-  ajout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  dressing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6.5a1.8 1.8 0 1 1 1.8-1.8c0 1-1.8 1.4-1.8 2.6M12 7.3 3.5 13.5c-.9.7-.4 2 .7 2h15.6c1.1 0 1.6-1.3.7-2L12 7.3z"/><path d="M6 15.5V19h12v-3.5"/></svg>',
+  ajout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>',
   reglages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   gauche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>',
   droite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+  cadeau: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8.5V21M12 8.5c-1.5-3-5-4-5.5-1.8C6 9 12 8.5 12 8.5zM12 8.5c1.5-3 5-4 5.5-1.8C18 9 12 8.5 12 8.5z"/></svg>',
 };
+const badgeOffert = `<span class="badge badge-offert" title="Offert" role="img" aria-label="Offert">${ICONES.cadeau}</span>`;
+const badgeVinted = `<span class="badge badge-vinted" title="Vinted" role="img" aria-label="Vinted">V</span>`;
 
 // ---------------------------------------------------------------- Accès aux données
 
@@ -123,28 +120,16 @@ function apiSupabase() {
       if (id) return ok(await sb.from("operations").update(champs).eq("id", id).select().single());
       return ok(await sb.from("operations").insert(champs).select().single());
     },
+    async importerOperations(liste) {
+      for (let i = 0; i < liste.length; i += 500) ok(await sb.from("operations").insert(liste.slice(i, i + 500)));
+    },
     async supprimerOperation(id) { ok(await sb.from("operations").delete().eq("id", id)); },
-    async parametres() { return ok(await sb.from("parametres").select("*").maybeSingle()); },
+    async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites").maybeSingle()); },
     async majParametres(champs) { ok(await sb.from("parametres").update(champs).eq("user_id", uid)); },
-    async regenererJeton() { return ok(await sb.rpc("regenerer_jeton")); },
     async budgets() { return ok(await sb.from("budgets").select("*")); },
     async fixerBudget(mois, montant) {
       if (montant === null) return ok(await sb.from("budgets").delete().eq("mois", mois));
       ok(await sb.from("budgets").upsert({ mois, montant }, { onConflict: "user_id,mois" }));
-    },
-    async annonces() {
-      return ok(await sb.from("annonces_vinted").select("*").order("derniere_vue", { ascending: false }));
-    },
-    async lierAnnonce(vintedId, operationId) {
-      ok(await sb.from("annonces_vinted").update({ operation_id: operationId }).eq("vinted_id", vintedId));
-    },
-    async effacerAnnonce(vintedId) { ok(await sb.from("annonces_vinted").delete().eq("vinted_id", vintedId)); },
-    async importerDressing(annonces, complet) {
-      return ok(await sb.rpc("importer_dressing", { p_annonces: annonces, p_complet: complet }));
-    },
-    async emails() {
-      return ok(await sb.from("emails_recus").select("id, recu_le, expediteur, sujet, resultat, detail, operation_id")
-        .order("recu_le", { ascending: false }).limit(25));
     },
   };
 }
@@ -157,25 +142,20 @@ const etat = {
   session: null,
   vue: "accueil",
   mois: moisCourant(),
-  filtre: "tout",
-  recherche: "",
-  filtreDressing: "en_ligne",
   periode: "mois",
   ouvertes: new Set(),
+  filtre: "tout",
+  recherche: "",
   modeAuth: "connexion",
   ops: [],
   params: null,
   budgets: [],
-  annonces: [],
-  emails: [],
-  premierAffichage: true,
+  import: null,
 };
 
 async function charger() {
-  const [ops, params, budgets, annonces, emails] = await Promise.all([
-    api.operations(), api.parametres(), api.budgets(), api.annonces(), api.emails(),
-  ]);
-  Object.assign(etat, { ops, params, budgets, annonces, emails });
+  const [ops, params, budgets] = await Promise.all([api.operations(), api.parametres(), api.budgets()]);
+  Object.assign(etat, { ops, params, budgets });
 }
 
 async function recharger() {
@@ -189,12 +169,13 @@ async function recharger() {
 
 // ---------------------------------------------------------------- Calculs
 
-const PERIODES = [["mois", "Mois"], ["3", "3 mois"], ["6", "6 mois"], ["12", "12 mois"]];
+const compte = (o) => !o.offert; // une opération offerte n'entre pas dans le solde
 const opsDuMois = (m) => etat.ops.filter((o) => o.date.startsWith(m));
 function bilanOps(liste) {
-  const ventes = somme(liste.filter((o) => o.type === "vente"), (o) => o.montant);
-  const achats = somme(liste.filter((o) => o.type === "achat"), (o) => o.montant);
-  return { ventes, achats, solde: ventes - achats, nombre: liste.length };
+  const comptees = liste.filter(compte);
+  const ventes = somme(comptees.filter((o) => o.type === "vente"), (o) => o.montant);
+  const achats = somme(comptees.filter((o) => o.type === "achat"), (o) => o.montant);
+  return { ventes, achats, solde: ventes - achats, offerts: liste.length - comptees.length };
 }
 const bilan = (m) => bilanOps(opsDuMois(m));
 function budgetDuMois(m) {
@@ -203,7 +184,6 @@ function budgetDuMois(m) {
   const defaut = etat.params?.budget_defaut;
   return defaut == null ? null : { montant: Number(defaut), special: false };
 }
-// Mois couverts par la période choisie sur l'accueil (le mois affiché, ou les N derniers mois)
 function moisDeLaPeriode() {
   if (etat.periode === "mois") return [etat.mois];
   const n = Number(etat.periode);
@@ -219,14 +199,10 @@ function titrePeriode() {
   }
   const mois = moisDeLaPeriode();
   const premier = mois[0], dernier = mois[mois.length - 1];
-  const memeAnnee = premier.slice(0, 4) === dernier.slice(0, 4);
-  const debut = memeAnnee ? nomMois(premier).split(" ")[0] : nomMois(premier);
-  const plage = `${debut} à ${nomMois(dernier).toLowerCase()}`;
-  return { titre: `${mois.length} derniers mois`, libelle: `Solde sur ${mois.length} mois`, plage };
+  const debut = premier.slice(0, 4) === dernier.slice(0, 4) ? nomMois(premier).split(" ")[0] : nomMois(premier);
+  return { titre: `${mois.length} derniers mois`, libelle: `Solde sur ${mois.length} mois`, plage: `${debut} à ${nomMois(dernier).toLowerCase()}` };
 }
-const enLigne = () => etat.annonces.filter((a) => a.en_ligne);
-const horsLigne = () => etat.annonces.filter((a) => !a.en_ligne)
-  .sort((a, b) => String(b.retiree_le).localeCompare(String(a.retiree_le)));
+const soldeOp = (o) => (compte(o) ? (o.type === "vente" ? 1 : -1) * Number(o.montant) : 0);
 
 // ---------------------------------------------------------------- Rendu
 
@@ -238,29 +214,26 @@ function rendre() {
   app.innerHTML = etat.session ? coque() : ecranConnexion();
   if (etat.session) window.scrollTo(0, etat.vueChangee ? 0 : y);
   etat.vueChangee = false;
-  etat.premierAffichage = false;
 }
 
 function coque() {
-  const vues = { accueil: vueAccueil, operations: vueOperations, dressing: vueDressing, reglages: vueReglages };
+  const vues = { accueil: vueAccueil, operations: vueOperations, reglages: vueReglages };
   const onglet = (id, libelle) =>
     `<button class="onglet" data-action="vue" data-vue="${id}" ${etat.vue === id ? 'aria-current="page"' : ""}>${ICONES[id]}<span>${libelle}</span></button>`;
   return `<main class="page">${vues[etat.vue]()}</main>
   <nav class="onglets" aria-label="Navigation">
     ${onglet("accueil", "Accueil")}${onglet("operations", "Opérations")}
-    <button class="onglet-ajout" data-action="nouvelle" aria-label="Ajouter un achat ou une vente">${ICONES.ajout}</button>
-    ${onglet("dressing", "Dressing")}${onglet("reglages", "Réglages")}
+    <button class="onglet onglet-ajout" data-action="nouvelle"><span class="onglet-ajout-rond">${ICONES.ajout}</span><span>Ajouter</span></button>
+    ${onglet("reglages", "Réglages")}
   </nav>`;
 }
 
 function ecranConnexion() {
   const inscr = etat.modeAuth === "inscription";
   return `<main class="connexion">
-    <div class="etiquette-zone"><div class="etiquette etiquette--accueil ${etat.premierAffichage ? "entree" : ""}" aria-hidden="true">
-      <div class="etiquette-corps"><span class="etiquette-marque">Suivi mode</span><span class="etiquette-libelle">Achats, ventes et dressing Vinted</span></div>
-    </div></div>
+    <div class="marque-app"><img src="apple-touch-icon.png" alt="" width="64" height="64"><h1>Suivi mode</h1><p class="discret">Tes achats et ventes de mode, mois par mois.</p></div>
     <form id="form-auth" class="carte" novalidate>
-      <h1>${inscr ? "Créer ton compte" : "Connexion"}</h1>
+      <h2>${inscr ? "Créer ton compte" : "Connexion"}</h2>
       <p class="discret">${inscr ? "Un seul compte peut être créé sur cette app : le tien." : "Connecte-toi pour retrouver tes achats et ventes."}</p>
       <label class="champ">Adresse e-mail<input type="email" name="email" autocomplete="email" inputmode="email" required></label>
       <label class="champ">Mot de passe<input type="password" name="mdp" autocomplete="${inscr ? "new-password" : "current-password"}" minlength="6" required></label>
@@ -280,7 +253,6 @@ function vueAccueil() {
   const b = bilanOps(ops);
   const t = titrePeriode();
   const parMois = etat.periode === "mois";
-  const enCours = etat.mois === moisCourant();
   const segment = PERIODES.map(([k, lib]) =>
     `<button data-action="periode" data-periode="${k}" aria-pressed="${etat.periode === k}">${lib}</button>`).join("");
 
@@ -289,37 +261,28 @@ function vueAccueil() {
       <div class="mois-nav">
         ${parMois ? `<button class="icone-btn" data-action="mois" data-n="-1" aria-label="Mois précédent">${ICONES.gauche}</button>` : ""}
         <div class="titre-periode"><h1>${esc(t.titre)}</h1>${t.plage ? `<p class="discret">${esc(t.plage)}</p>` : ""}</div>
-        ${parMois ? `<button class="icone-btn" data-action="mois" data-n="1" aria-label="Mois suivant" ${enCours ? "disabled" : ""}>${ICONES.droite}</button>` : ""}
+        ${parMois ? `<button class="icone-btn" data-action="mois" data-n="1" aria-label="Mois suivant" ${etat.mois === moisCourant() ? "disabled" : ""}>${ICONES.droite}</button>` : ""}
       </div>
     </header>
 
-    <section class="etiquette-zone" aria-label="${esc(t.libelle)}">
-      <div class="etiquette ${etat.premierAffichage ? "entree" : ""}">
-        <div class="etiquette-corps">
-          <span class="etiquette-libelle">${esc(t.libelle)}</span>
-          <span class="etiquette-montant">${prixSigne(b.solde)}</span>
-          <dl class="etiquette-detail">
-            <div><dt>Ventes</dt><dd>${prix(b.ventes)}</dd></div>
-            <div><dt>Achats</dt><dd>${prix(b.achats)}</dd></div>
-          </dl>
-        </div>
+    <section class="carte-solde" aria-label="${esc(t.libelle)}">
+      <span class="cs-libelle">${esc(t.libelle)}</span>
+      <span class="cs-montant ${classeSigne(b.solde)}">${prixSigne(b.solde)}</span>
+      <div class="cs-detail">
+        <div><span class="cs-lib">Ventes</span><span class="cs-val">${prix(b.ventes)}</span></div>
+        <div><span class="cs-lib">Achats</span><span class="cs-val">${prix(b.achats)}</span></div>
+        ${b.offerts ? `<div><span class="cs-lib">Offerts</span><span class="cs-val">${b.offerts}</span></div>` : ""}
       </div>
     </section>
 
     ${blocBudget(b)}
 
+    <section class="bloc"><h2>Évolution du solde</h2>${graphique()}</section>
+
     <section class="bloc">
-      <div class="bloc-tete"><h2>Par catégorie</h2>${ops.length ? `<span class="discret">${pluriel(ops.length, "opération", "opérations")}</span>` : ""}</div>
+      <div class="bloc-tete"><h2>Par catégorie</h2></div>
       ${ops.length ? resumeCategories(ops)
-        : `<div class="vide"><strong>Aucune opération sur cette période</strong>Ajoute un achat ou une vente avec le bouton +. Les ventes et achats Vinted reçus par e-mail arrivent ici tout seuls.</div>`}
-    </section>
-
-    <section class="bloc"><h2>Évolution</h2>${graphique()}</section>
-
-    <section class="bloc">
-      <div class="bloc-tete"><h2>Dressing Vinted</h2>
-        <span class="discret">${etat.params?.dressing_maj_le ? "Mis à jour " + depuis(etat.params.dressing_maj_le) : "Jamais mis à jour"}</span></div>
-      ${chiffresDressing(true)}
+        : `<div class="vide"><strong>Aucune opération sur cette période</strong>Ajoute un achat ou une vente avec le bouton Ajouter, ou importe ton historique depuis Réglages.</div>`}
     </section>
 
     ${ops.length ? `<section class="bloc">
@@ -355,97 +318,89 @@ function blocBudget(b) {
   </${balise}>`;
 }
 
-// Résumé par catégorie, dépliable en sous-catégories
-function regrouper(ops, cle) {
-  const groupes = new Map();
-  for (const o of ops) {
-    const nom = cle(o);
-    if (!groupes.has(nom)) groupes.set(nom, { nom, achats: 0, ventes: 0, nombre: 0, ops: [] });
-    const g = groupes.get(nom);
-    g[o.type === "vente" ? "ventes" : "achats"] += Number(o.montant) || 0;
-    g.nombre += 1;
-    g.ops.push(o);
-  }
-  return [...groupes.values()].sort((a, b) => (b.achats + b.ventes) - (a.achats + a.ventes) || a.nom.localeCompare(b.nom, "fr"));
-}
-
-function montantsGroupe(g) {
-  return `<span class="ligne-droite">
-    ${g.ventes ? `<span class="montant vente">+${prix(g.ventes)}</span>` : ""}
-    ${g.achats ? `<span class="montant achat">−${prix(g.achats)}</span>` : ""}
-    ${!g.ventes && !g.achats ? `<span class="montant">${prix(0)}</span>` : ""}
-  </span>`;
-}
-
-function barreGroupe(g, max) {
-  const v = (g.ventes / max) * 100, a = (g.achats / max) * 100;
-  return `<span class="barre" aria-hidden="true"><span class="barre-vente" style="width:${v.toFixed(1)}%"></span><span class="barre-achat" style="width:${a.toFixed(1)}%"></span></span>`;
-}
-
-function resumeCategories(ops) {
-  const categories = regrouper(ops, (o) => o.categorie || "Sans catégorie");
-  const max = Math.max(1, ...categories.map((g) => g.achats + g.ventes));
-  return `<div class="liste">${categories.map((g) => {
-    const sous = regrouper(g.ops, (o) => o.sous_categorie || "Sans sous-catégorie");
-    const depliable = g.nom !== "Sans catégorie" && !(sous.length === 1 && sous[0].nom === "Sans sous-catégorie");
-    const ouverte = depliable && etat.ouvertes.has(g.nom);
-    const tete = `<span class="ligne-txt"><span class="ligne-titre">${esc(g.nom)}</span>
-        <span class="ligne-meta">${pluriel(g.nombre, "opération", "opérations")}</span>${barreGroupe(g, max)}</span>
-      ${montantsGroupe(g)}`;
-    return `<div class="categorie ${ouverte ? "ouverte" : ""}">
-      ${depliable
-        ? `<button class="ligne" data-action="categorie" data-cat="${esc(g.nom)}" aria-expanded="${ouverte}">${tete}<span class="chevron" aria-hidden="true">${ICONES.droite}</span></button>`
-        : `<div class="ligne">${tete}<span class="chevron chevron-vide"></span></div>`}
-      ${ouverte ? `<div class="sous-liste">${sous.map((s) => `<div class="ligne ligne-sous">
-          <span class="ligne-txt"><span class="ligne-titre">${esc(s.nom)}</span>
-          <span class="ligne-meta">${pluriel(s.nombre, "opération", "opérations")}</span>${barreGroupe(s, max)}</span>
-          ${montantsGroupe(s)}<span class="chevron chevron-vide"></span></div>`).join("")}</div>` : ""}
-    </div>`;
-  }).join("")}</div>`;
-}
-
+// Courbe du solde mensuel (ventes − achats, hors offerts)
 function graphique() {
   const fin = etat.periode === "mois" ? etat.mois : moisCourant();
   const n = etat.periode === "12" ? 12 : 6;
   const mois = Array.from({ length: n }, (_, i) => decalerMois(fin, i - n + 1));
   const dans = new Set(moisDeLaPeriode());
-  const donnees = mois.map((m) => ({ m, ...bilan(m) }));
-  const max = Math.max(1, ...donnees.flatMap((d) => [d.ventes, d.achats]));
-  const L = 320, H = 132, base = 108, haut = 92, pas = L / n;
-  const lb = Math.min(14, pas * 0.32), police = n > 6 ? 10 : 12;
-  const barres = donnees.map((d, i) => {
-    const x = i * pas + pas / 2;
-    const hv = (d.ventes / max) * haut, ha = (d.achats / max) * haut;
-    const actif = dans.has(d.m);
-    return `<g opacity="${actif ? 1 : 0.35}"><title>${esc(nomMois(d.m))} : ventes ${prix(d.ventes)}, achats ${prix(d.achats)}</title>
-      <rect x="${(x - lb - 1).toFixed(1)}" y="${(base - hv).toFixed(1)}" width="${lb.toFixed(1)}" height="${Math.max(hv, d.ventes ? 2 : 0).toFixed(1)}" rx="3" fill="var(--vente)"/>
-      <rect x="${(x + 1).toFixed(1)}" y="${(base - ha).toFixed(1)}" width="${lb.toFixed(1)}" height="${Math.max(ha, d.achats ? 2 : 0).toFixed(1)}" rx="3" fill="var(--achat)"/>
-      <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${police}" fill="var(--encre)" font-weight="${actif ? 650 : 400}">${esc(nomMois(d.m, true).replace(".", ""))}</text></g>`;
+  const pts = mois.map((m) => ({ m, v: bilan(m).solde }));
+  const haut = Math.max(0, ...pts.map((p) => p.v)), bas = Math.min(0, ...pts.map((p) => p.v));
+  const ecart = haut - bas || 1;
+  const L = 320, H = 156, gauche = 14, droite = 306, yHaut = 24, yBas = 112;
+  const x = (i) => gauche + (i * (droite - gauche)) / (n - 1);
+  const y = (v) => yHaut + ((haut - v) / ecart) * (yBas - yHaut);
+  const y0 = y(0);
+  const chemin = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(" ");
+  const police = n > 6 ? 10 : 12;
+  const points = pts.map((p, i) => {
+    const actif = dans.has(p.m);
+    const couleur = p.v > 0 ? "var(--vente)" : p.v < 0 ? "var(--achat)" : "var(--encre-2)";
+    const etiquette = n <= 6 && p.v !== 0
+      ? `<text x="${x(i).toFixed(1)}" y="${(p.v >= 0 ? y(p.v) - 9 : y(p.v) + 17).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${couleur}">${signe(p.v)}${eurosRonds.format(Math.abs(p.v))}</text>` : "";
+    return `<g opacity="${actif ? 1 : 0.4}"><title>${esc(nomMois(p.m))} : ${prixSigne(p.v)}</title>
+      <circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${actif ? 4.5 : 3.5}" fill="${couleur}" stroke="var(--surface)" stroke-width="2"/>${etiquette}
+      <text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="${police}" fill="var(--encre)" font-weight="${actif ? 650 : 400}">${esc(nomMois(p.m, true).replace(".", ""))}</text></g>`;
   }).join("");
-  return `<div class="graphique"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="Ventes et achats par mois">
-      <line x1="0" x2="${L}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="var(--trait)"/>${barres}</svg>
-    <div class="legende"><span class="l-vente">Ventes</span><span class="l-achat">Achats</span><span style="margin-left:auto">max ${prix(max)}</span></div></div>`;
+  return `<div class="graphique"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="Solde mensuel">
+      <line x1="${gauche - 6}" x2="${droite + 6}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" stroke="var(--trait)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="${chemin}" fill="none" stroke="var(--encre)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${points}</svg>
+    <p class="legende">Solde de chaque mois : ventes moins achats, hors articles offerts.</p></div>`;
 }
 
-function chiffresDressing(lien) {
-  const en = enLigne();
-  const contenu = `
-    <span><span class="chiffre-val">${en.length}</span><span class="chiffre-lib">en ligne</span></span>
-    <span><span class="chiffre-val">${euros.format(somme(en, (a) => a.prix)).replace(/,00/, "")}</span><span class="chiffre-lib">valeur affichée</span></span>
-    <span><span class="chiffre-val">${somme(en, (a) => a.favoris)}</span><span class="chiffre-lib">favoris</span></span>`;
-  return lien ? `<button class="chiffres" data-action="vue" data-vue="dressing" aria-label="Voir le dressing">${contenu}</button>` : `<div class="chiffres">${contenu}</div>`;
+// Résumé par catégorie (solde et nombre d'achats), dépliable en sous-catégories
+function regrouper(ops, cle) {
+  const groupes = new Map();
+  for (const o of ops) {
+    const nom = cle(o);
+    if (!groupes.has(nom)) groupes.set(nom, { nom, solde: 0, achats: 0, ops: [] });
+    const g = groupes.get(nom);
+    g.solde += soldeOp(o);
+    if (o.type === "achat") g.achats += 1;
+    g.ops.push(o);
+  }
+  return [...groupes.values()].sort((a, b) => Math.abs(b.solde) - Math.abs(a.solde) || b.achats - a.achats || a.nom.localeCompare(b.nom, "fr"));
+}
+
+function ligneGroupe(g, max, sous = false) {
+  const largeur = ((Math.abs(g.solde) / max) * 100).toFixed(1);
+  return `<span class="ligne-txt"><span class="ligne-titre">${esc(g.nom)}</span>
+      <span class="ligne-meta">${g.achats ? pluriel(g.achats, "achat", "achats") : "Aucun achat"}</span>
+      <span class="barre" aria-hidden="true"><span class="barre-rempli ${classeSigne(g.solde)}" style="width:${largeur}%"></span></span></span>
+    <span class="ligne-droite"><span class="montant ${classeSigne(g.solde)} ${sous ? "petit" : ""}">${prixSigne(g.solde)}</span></span>`;
+}
+
+function resumeCategories(ops) {
+  const categories = regrouper(ops, (o) => o.categorie || "Sans catégorie");
+  const max = Math.max(1, ...categories.map((g) => Math.abs(g.solde)));
+  return `<div class="liste">${categories.map((g) => {
+    const sous = regrouper(g.ops, (o) => o.sous_categorie || "Sans sous-catégorie");
+    const depliable = g.nom !== "Sans catégorie" && !(sous.length === 1 && sous[0].nom === "Sans sous-catégorie");
+    const ouverte = depliable && etat.ouvertes.has(g.nom);
+    return `<div class="categorie ${ouverte ? "ouverte" : ""}">
+      ${depliable
+        ? `<button class="ligne" type="button" data-action="categorie" data-cat="${esc(g.nom)}" aria-expanded="${ouverte}">${ligneGroupe(g, max)}<span class="chevron" aria-hidden="true">${ICONES.droite}</span></button>`
+        : `<div class="ligne">${ligneGroupe(g, max)}<span class="chevron chevron-vide"></span></div>`}
+      ${ouverte ? `<div class="sous-liste">${sous.map((s) => `<div class="ligne ligne-sous">${ligneGroupe(s, max, true)}<span class="chevron chevron-vide"></span></div>`).join("")}</div>` : ""}
+    </div>`;
+  }).join("")}</div>`;
 }
 
 function titreOperation(o) {
   return o.sous_categorie || o.categorie || o.article || (o.type === "vente" ? "Vente" : "Achat");
 }
 
-function ligneOperation(o) {
+function ligneOperation(o, statique = false) {
   const meta = [o.marque, dateCourte(o.date)].filter(Boolean).join(", ");
-  return `<button class="ligne" data-action="editer" data-id="${esc(o.id)}">
-    <span class="ligne-txt"><span class="ligne-titre">${esc(titreOperation(o))}</span><span class="ligne-meta">${esc(meta)}</span></span>
-    <span class="ligne-droite"><span class="montant ${o.type}">${o.type === "vente" ? "+" : "−"}${prix(o.montant)}</span></span>
-  </button>`;
+  const montant = o.offert
+    ? `<span class="montant offert">${Number(o.montant) ? prix(o.montant) : "Offert"}</span>`
+    : `<span class="montant ${o.type}">${o.type === "vente" ? "+" : "−"}${prix(o.montant)}</span>`;
+  const contenu = `<span class="ligne-txt"><span class="ligne-titre">${esc(titreOperation(o))}</span><span class="ligne-meta">${esc(meta)}</span></span>
+    ${o.offert || o.vinted ? `<span class="ligne-badges">${o.offert ? badgeOffert : ""}${o.vinted ? badgeVinted : ""}</span>` : ""}
+    <span class="ligne-droite">${montant}</span>`;
+  return statique ? `<div class="ligne">${contenu}</div>`
+    : `<button class="ligne" type="button" data-action="editer" data-id="${esc(o.id)}">${contenu}</button>`;
 }
 
 // ----- Opérations
@@ -455,6 +410,7 @@ function vueOperations() {
   return `<header class="entete"><h1>Opérations</h1></header>
     <div class="segment" role="group" aria-label="Filtrer">${f("tout", "Tout")}${f("achat", "Achats")}${f("vente", "Ventes")}</div>
     <input class="recherche" type="search" id="recherche" placeholder="Rechercher une catégorie, une marque" value="${esc(etat.recherche)}" aria-label="Rechercher">
+    <p class="legende-badges">${badgeOffert} Offert, non compté dans le solde ${badgeVinted} Vinted</p>
     <div id="liste-ops">${listeOperations()}</div>`;
 }
 
@@ -462,12 +418,12 @@ function listeOperations() {
   const q = normaliser(etat.recherche);
   const liste = etat.ops.filter((o) => {
     if ((etat.filtre === "achat" || etat.filtre === "vente") && o.type !== etat.filtre) return false;
-    if (q && !normaliser([o.categorie, o.sous_categorie, o.marque, o.article, o.notes].join(" ")).includes(q)) return false;
+    if (q && !normaliser([o.categorie, o.sous_categorie, o.marque, o.article, o.notes, o.offert ? "offert" : "", o.vinted ? "vinted" : ""].join(" ")).includes(q)) return false;
     return true;
   });
   if (!liste.length) {
-    if (!etat.ops.length) return `<div class="vide" style="margin-top:16px"><strong>Aucune opération pour l’instant</strong>Ajoute ton premier achat ou ta première vente avec le bouton +.</div>`;
-    return `<div class="vide" style="margin-top:16px"><strong>Aucun résultat</strong>Essaie un autre filtre ou une autre recherche.</div>`;
+    if (!etat.ops.length) return `<div class="vide"><strong>Aucune opération pour l’instant</strong>Ajoute ton premier achat avec le bouton Ajouter, ou importe ton historique depuis Réglages.</div>`;
+    return `<div class="vide"><strong>Aucun résultat</strong>Essaie un autre filtre ou une autre recherche.</div>`;
   }
   const groupes = new Map();
   for (const o of liste) {
@@ -476,140 +432,17 @@ function listeOperations() {
     groupes.get(m).push(o);
   }
   return [...groupes].map(([m, ops]) => {
-    const net = somme(ops, (o) => (o.type === "vente" ? 1 : -1) * o.montant);
-    return `<div class="groupe-mois"><h2>${nomMois(m)}</h2><span class="discret">${prixSigne(net)}</span></div>
+    const net = somme(ops, soldeOp);
+    return `<div class="groupe-mois"><h2>${nomMois(m)}</h2><span class="montant ${classeSigne(net)}">${prixSigne(net)}</span></div>
       <div class="liste">${ops.map(ligneOperation).join("")}</div>`;
   }).join("");
 }
 
-// ----- Dressing
-
-function vueDressing() {
-  const p = etat.params ?? {};
-  const f = (id, lib) => `<button data-action="filtre-dressing" data-filtre="${id}" aria-pressed="${etat.filtreDressing === id}">${lib}</button>`;
-  const en = enLigne(), hors = horsLigne(), reservees = en.filter((a) => a.reservee);
-  const favoriPret = Boolean(p.jeton_reception);
-
-  let contenu;
-  if (!etat.annonces.length) {
-    contenu = `<div class="vide"><strong>Ton dressing n’est pas encore importé</strong>Suis les deux étapes ci-dessus depuis Safari sur ton iPhone : tes annonces en vente apparaîtront ici avec leur prix, leurs favoris et leurs vues.</div>`;
-  } else if (etat.filtreDressing === "hors_ligne") {
-    contenu = hors.length
-      ? `<p class="note" style="margin:0 0 10px">Annonces absentes lors de la dernière mise à jour complète : vendues, supprimées ou masquées.</p>
-         <div class="liste">${hors.map(ligneHorsLigne).join("")}</div>`
-      : `<div class="vide"><strong>Aucune annonce sortie du dressing</strong>Quand une annonce disparaît de ton profil (vendue ou supprimée), elle apparaît ici pour que tu enregistres la vente.</div>`;
-  } else {
-    const liste = etat.filtreDressing === "reservees" ? reservees : en;
-    contenu = liste.length ? `<div class="grille">${liste.map(carteAnnonce).join("")}</div>`
-      : `<div class="vide"><strong>Aucune annonce réservée</strong>Les annonces réservées pour un acheteur s’affichent ici.</div>`;
-  }
-
-  return `<header class="entete"><h1>Dressing Vinted</h1></header>
-    ${chiffresDressing(false)}
-    <p class="note">${p.dressing_maj_le ? `Dernière mise à jour le ${dateHeure(p.dressing_maj_le)}.` : "Pas encore de mise à jour."}${en.some((a) => a.vues != null) ? ` ${somme(en, (a) => a.vues)} vues au total.` : ""}</p>
-
-    <section class="carte" style="margin-top:14px">
-      <h3>Mettre à jour depuis ton profil</h3>
-      <ol class="etapes">
-        <li>Ouvre ton profil Vinted dans Safari${p.vinted_profil_url ? "" : " (adresse en vinted.fr/member/…)"}.</li>
-        <li>Touche le favori « → Suivi mode » dans tes signets.</li>
-      </ol>
-      <div class="rangee">
-        ${p.vinted_profil_url ? `<button class="btn btn-petit" data-action="copier" data-texte="${esc(p.vinted_profil_url)}">Copier le lien du profil</button>` : ""}
-        ${favoriPret ? `<button class="btn btn-petit" data-action="vue" data-vue="reglages" data-ancre="favori">Installer le favori</button>` : ""}
-        <button class="btn btn-petit" data-action="coller-import">Coller un import</button>
-      </div>
-    </section>
-
-    <div class="segment" role="group" aria-label="Afficher" style="margin-top:22px">
-      ${f("en_ligne", `En ligne (${en.length})`)}${f("reservees", `Réservées (${reservees.length})`)}${f("hors_ligne", `Sorties (${hors.length})`)}
-    </div>
-    <div style="margin-top:14px">${contenu}</div>`;
-}
-
-function carteAnnonce(a) {
-  const meta = [a.marque, a.taille].filter(Boolean).join(", ");
-  const stats = [a.favoris != null ? pluriel(a.favoris, "favori", "favoris") : null, a.vues != null ? pluriel(a.vues, "vue", "vues") : null].filter(Boolean).join(", ");
-  const photo = a.photo ? `<img src="${esc(a.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "";
-  const balise = a.url ? "a" : "div";
-  const attrs = a.url ? `href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"` : "";
-  return `<${balise} class="annonce" ${attrs}>
-    <span class="annonce-photo">${photo}${a.prix != null ? `<span class="pastille">${prix(a.prix)}</span>` : ""}${a.reservee ? '<span class="reservee">Réservée</span>' : ""}</span>
-    <span class="annonce-txt"><span class="annonce-titre">${esc(a.titre)}</span>
-      ${meta ? `<span class="annonce-meta" style="display:block">${esc(meta)}</span>` : ""}
-      ${stats ? `<span class="annonce-meta" style="display:block">${esc(stats)}</span>` : ""}</span>
-  </${balise}>`;
-}
-
-function ligneHorsLigne(a) {
-  const photo = a.photo ? `<img src="${esc(a.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="sans-photo"></span>';
-  const op = a.operation_id ? etat.ops.find((o) => o.id === a.operation_id) : null;
-  return `<div class="retiree">${photo}
-    <span class="ligne-txt"><span class="ligne-titre">${esc(a.titre)}</span>
-      <span class="ligne-meta">${a.prix != null ? prix(a.prix) + ", " : ""}sortie ${a.retiree_le ? "le " + dateCourte(a.retiree_le) : ""}</span>
-      ${op ? `<span class="ligne-meta">Vente enregistrée : ${prix(op.montant)} le ${dateCourte(op.date)}</span>` : ""}</span>
-    ${op ? "" : `<span class="ligne-droite">
-      <button class="btn btn-petit btn-principal" data-action="vendue" data-id="${a.vinted_id}">C’est vendu</button>
-      <button class="btn-lien" style="font-size:13px;padding:2px 0" data-action="effacer-annonce" data-id="${a.vinted_id}">Effacer</button></span>`}
-  </div>`;
-}
-
 // ----- Réglages
-
-function adresseReception(jeton) {
-  return `https://vinted:${jeton}@${HOTE}/functions/v1/vinted-email`;
-}
-
-function codeFavori(jeton) {
-  // Exécuté dans Safari sur la page de profil Vinted : lit les annonces via la même API
-  // que la page elle-même, puis les envoie à Suivi mode (ou propose de les copier).
-  const src = String.raw`(async()=>{
-const T="__T__",U="__U__";
-const m=location.pathname.match(/\/member\/(\d+)/);
-if(!/(^|\.)vinted\.[a-z.]+$/.test(location.hostname)||!m){alert("Suivi mode : ouvre d'abord ta page de profil Vinted (adresse en vinted.fr/member/...).");return;}
-const id=m[1],o=location.origin,att=ms=>new Promise(r=>setTimeout(r,ms));
-const vendu=i=>i.is_closed===true||i.is_sold===true||i.item_closing_action==="sold";
-const norm=i=>{const p=i.price&&typeof i.price==="object"?i.price.amount:i.price;const ph=i.photo&&(i.photo.url||i.photo.full_size_url)||i.photos&&i.photos[0]&&i.photos[0].url||"";return{id:String(i.id),titre:i.title||"",prix:p==null?null:String(p).replace(",","."),devise:i.price&&i.price.currency_code||i.currency||"EUR",marque:i.brand_title||i.brand&&i.brand.title||"",taille:i.size_title||"",etat:typeof i.status==="string"?i.status:"",photo:ph,url:i.url&&/^https:/.test(i.url)?i.url:o+"/items/"+i.id,favoris:i.favourite_count!=null?i.favourite_count:null,vues:i.view_count!=null?i.view_count:null,reservee:!!i.is_reserved};};
-let a=[],complet=false;
-for(const chemin of ["/api/v2/wardrobe/"+id+"/items?order=relevance&","/api/v2/users/"+id+"/items?"]){
-a=[];let p=1,tp=1;
-try{do{const r=await fetch(o+chemin+"page="+p+"&per_page=96",{credentials:"include",headers:{accept:"application/json"}});
-if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();if(!Array.isArray(j.items))throw new Error("format");
-j.items.forEach(i=>{if(!vendu(i))a.push(norm(i));});
-tp=j.pagination&&j.pagination.total_pages||1;p++;if(p<=tp)await att(400);
-}while(p<=tp&&p<=40);
-complet=p>tp;break;
-}catch(e){if(a.length){complet=false;break;}}
-}
-if(!a.length){
-document.querySelectorAll('[data-testid^="product-item-id-"]').forEach(el=>{const k=(el.getAttribute("data-testid").match(/product-item-id-(\d+)/)||[])[1];if(!k||a.some(x=>x.id===k))return;const im=el.querySelector("img"),li=el.querySelector('a[href*="/items/"]'),tx=el.innerText||"",pm=tx.match(/(\d+(?:[.,]\d{1,2})?)\s*€/);a.push({id:k,titre:im&&im.alt||li&&li.title||"",prix:pm?pm[1].replace(",","."):null,photo:im&&/^https:/.test(im.src)?im.src:"",url:li?li.href:o+"/items/"+k});});
-complet=false;
-}
-if(!a.length){alert("Suivi mode : aucune annonce trouvée sur cette page.");return;}
-try{
-const r=await fetch(U,{method:"POST",headers:{"content-type":"application/json","x-ingest-token":T},body:JSON.stringify({annonces:a,complet:complet,profil:o+"/member/"+id})});
-const j=await r.json();if(!r.ok)throw new Error(j.erreur||("HTTP "+r.status));
-alert("Suivi mode : "+j.recues+" annonces importées, dont "+j.nouvelles+" nouvelles."+(j.retirees?" "+j.retirees+(j.retirees>1?" ne sont":" n'est")+" plus en ligne.":"")+(complet?"":" Import partiel : les annonces absentes n'ont pas été retirées."));
-}catch(e){
-const b=document.createElement("div");
-b.style.cssText="position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#1D2433;color:#fff;padding:16px;border-radius:14px;font:15px/1.4 -apple-system,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)";
-b.textContent="Envoi direct impossible ("+(e.message||e)+"). Copie les annonces, puis colle-les dans Suivi mode, onglet Dressing.";
-const c=document.createElement("button");c.textContent="Copier "+a.length+" annonces";
-c.style.cssText="display:block;margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:#D9B877;color:#1D2433;font:600 16px -apple-system,system-ui,sans-serif";
-c.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({suivimode:1,annonces:a,complet:complet}));c.textContent="Copié. Ouvre Suivi mode, Dressing, Coller un import.";setTimeout(()=>b.remove(),5000);}catch(x){c.textContent="Copie refusée par le navigateur.";}};
-b.appendChild(c);document.body.appendChild(b);
-}
-})();`;
-  const code = src.replace("__T__", jeton).replace("__U__", `${FONCTIONS}/vinted-dressing`).replace(/\n/g, "");
-  return "javascript:" + encodeURIComponent(code);
-}
 
 function vueReglages() {
   const p = etat.params ?? {};
-  const jeton = p.jeton_reception ?? "";
   const installee = window.navigator.standalone || window.matchMedia("(display-mode: standalone)").matches;
-  const etatsEmail = { operation: "Opération créée", ignore: "Ignoré", doublon: "Déjà enregistré", erreur: "Erreur", en_attente: "En cours" };
-
   return `<div class="reglages"><header class="entete"><h1>Réglages</h1></header>
 
   ${installee ? "" : `<section class="carte">
@@ -621,56 +454,20 @@ function vueReglages() {
     <h3>Budget</h3>
     <form id="form-budget">
       <label class="champ">Budget mensuel par défaut (€)<input name="budget" inputmode="decimal" placeholder="Aucun" value="${p.budget_defaut != null ? esc(String(p.budget_defaut).replace(".", ",")) : ""}"></label>
-      <label class="bascule"><span>Déduire les ventes des achats dans le budget</span><input type="checkbox" name="deduites" ${p.ventes_deduites ? "checked" : ""}></label>
+      <label class="bascule"><span>Déduire les ventes des achats dans le budget</span><input type="checkbox" class="interrupteur" name="deduites" ${p.ventes_deduites ? "checked" : ""}></label>
       <div class="rangee"><button class="btn btn-petit btn-principal" type="submit">Enregistrer le budget</button></div>
     </form>
     <p class="note">Tu peux aussi fixer un budget différent pour un mois précis depuis l’accueil.</p>
   </section>
 
   <section class="carte">
-    <h3>Profil Vinted</h3>
-    <form id="form-profil">
-      <label class="champ">Lien de ton profil<input name="profil" type="url" inputmode="url" placeholder="https://www.vinted.fr/member/123456789-pseudo" value="${esc(p.vinted_profil_url ?? "")}"></label>
-      <div class="rangee"><button class="btn btn-petit btn-principal" type="submit">Enregistrer le lien</button></div>
-    </form>
-    <p class="note">Sur Vinted : ton profil, bouton Partager, « Copier le lien ».</p>
-  </section>
-
-  <section class="carte" id="favori">
-    <h3>Favori « → Suivi mode » (dressing)</h3>
-    <p>Ce favori Safari envoie les annonces de ton profil Vinted vers l’app.</p>
-    <ol class="etapes">
-      <li>Touche « Copier le code du favori ».</li>
-      <li>Dans Safari, ajoute n’importe quelle page à tes signets (Partager, « Ajouter un signet »), nomme-le « → Suivi mode ».</li>
-      <li>Ouvre tes signets, touche Modifier, puis ce signet : remplace l’adresse par le code copié.</li>
-      <li>Sur ton profil Vinted dans Safari, ouvre tes signets et touche « → Suivi mode ».</li>
-    </ol>
-    <div class="rangee"><button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(codeFavori(jeton))}" ${jeton ? "" : "disabled"}>Copier le code du favori</button></div>
-    <p class="note">Si l’app Vinted s’ouvre à la place de Safari, colle le lien de ton profil directement dans la barre d’adresse de Safari.</p>
-  </section>
-
-  <section class="carte">
-    <h3>E-mails Vinted depuis Outlook</h3>
-    <p>Outlook transfère tes e-mails Vinted vers une adresse de réception gratuite (CloudMailin), qui les envoie à l’app. Les ventes et achats y sont ajoutés automatiquement.</p>
-    <ol class="etapes">
-      <li>Crée un compte gratuit sur cloudmailin.com et une nouvelle adresse.</li>
-      <li>Comme URL de destination, colle l’adresse ci-dessous, format « JSON (Normalized) ».</li>
-      <li>Note l’adresse e-mail en …@cloudmailin.net que CloudMailin te donne.</li>
-      <li>Sur outlook.com : Paramètres, Courrier, Règles, « Ajouter une nouvelle règle ». Condition « L’adresse de l’expéditeur inclut » : vinted. Action « Transférer à » : l’adresse CloudMailin.</li>
-      <li>Transfère un ancien e-mail de vente Vinted à l’adresse CloudMailin pour tester : il doit apparaître ci-dessous.</li>
-    </ol>
-    <div class="copie"><input readonly value="${esc(jeton ? adresseReception(jeton) : "")}" aria-label="Adresse de réception"><button class="btn btn-petit" data-action="copier" data-texte="${esc(jeton ? adresseReception(jeton) : "")}">Copier</button></div>
-    <h3 style="margin-top:18px">Derniers e-mails reçus</h3>
-    ${etat.emails.length ? `<div>${etat.emails.map((e) => `<div class="e-mail">
-        <div class="e-mail-sujet">${esc(e.sujet || "(sans objet)")}</div>
-        <div class="e-mail-detail"><span class="etat-email ${esc(e.resultat)}">${esc(etatsEmail[e.resultat] ?? e.resultat)}</span> ${esc(dateHeure(e.recu_le))}${e.detail ? ", " + esc(e.detail) : ""}</div>
-      </div>`).join("")}</div>` : `<p class="note">Aucun e-mail reçu pour l’instant.</p>`}
-  </section>
-
-  <section class="carte">
-    <h3>Sécurité</h3>
-    <p class="note" style="margin-top:0">L’adresse de réception et le favori contiennent une clé personnelle. Si tu l’as partagée par erreur, change-la : il faudra ensuite recopier l’adresse dans CloudMailin et le code du favori.</p>
-    <div class="rangee"><button class="btn btn-petit btn-danger" data-action="regenerer">Changer la clé personnelle</button></div>
+    <h3>Importer un historique</h3>
+    <p>Ajoute d’un coup des achats et ventes passés depuis un fichier CSV ou Excel (.xlsx). Tu choisis ensuite quelle colonne correspond à la date, au montant, à la marque… Les lignes déjà présentes dans l’app sont ignorées.</p>
+    <div class="rangee">
+      <label class="btn btn-petit btn-principal">Choisir un fichier<input type="file" id="fichier-import" class="sr" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+      <button class="btn btn-petit" data-action="modele">Télécharger le modèle</button>
+    </div>
+    <p class="note">Le modèle contient les colonnes attendues et deux exemples : remplis-le dans Excel, Numbers ou Google Sheets, puis importe-le. Un fichier exporté depuis l’app peut aussi être réimporté.</p>
   </section>
 
   <section class="carte">
@@ -694,7 +491,7 @@ function ouvrirFeuille(titre, corps) {
   if (!feuille.open) feuille.showModal();
 }
 const fermerFeuille = () => feuille.open && feuille.close();
-feuille.addEventListener("close", () => { feuille.innerHTML = ""; });
+feuille.addEventListener("close", () => { feuille.innerHTML = ""; etat.import = null; });
 
 function optionsMarques(valeur) {
   const autre = valeur && !MARQUES.includes(valeur);
@@ -709,70 +506,66 @@ function optionsCategories(valeur) {
     Object.keys(TAXONOMIE).map((c) => `<option ${c === valeur ? "selected" : ""}>${esc(c)}</option>`).join("") + inconnue;
 }
 
-function optionsSous(categorie, valeur) {
+// Liste des sous-catégories : toujours affichée, active dès qu'une catégorie en a
+function etatSous(categorie, valeur) {
   const liste = TAXONOMIE[categorie] ?? [];
+  if (!categorie) return { actif: false, html: `<option value="">Choisis la catégorie</option>` };
+  if (!liste.length && !valeur) return { actif: false, html: `<option value="">Aucune</option>` };
   const inconnue = valeur && !liste.includes(valeur) ? `<option selected>${esc(valeur)}</option>` : "";
-  return `<option value="">Non précisée</option>` +
-    liste.map((s) => `<option ${s === valeur ? "selected" : ""}>${esc(s)}</option>`).join("") + inconnue;
+  return {
+    actif: true,
+    html: `<option value="">Non précisée</option>` + liste.map((s) => `<option ${s === valeur ? "selected" : ""}>${esc(s)}</option>`).join("") + inconnue,
+  };
 }
 
-function feuilleOperation(op, annonce = null) {
+function feuilleOperation(op) {
   const nouveau = !op.id;
   const type = op.type ?? "achat";
-  const correspondance = annonce ? trouverVenteExistante(annonce) : null;
-  const autreMarque = op.marque && !MARQUES.includes(op.marque);
-  const aSous = (TAXONOMIE[op.categorie]?.length ?? 0) > 0 || Boolean(op.sous_categorie);
+  const marque = marqueCanonique(op.marque);
+  const autreMarque = marque && !MARQUES.includes(marque);
+  const sous = etatSous(op.categorie, op.sous_categorie ?? "");
   const libelle = nouveau ? (type === "vente" ? "Ajouter la vente" : "Ajouter l’achat") : "Enregistrer";
-  const info = [
-    op.origine === "email" ? "Reçue par e-mail Vinted : vérifie le montant." : "",
-    op.article ? `Article Vinted : ${op.article}` : "",
-  ].filter(Boolean);
+  const infos = [op.origine === "email" ? "Reçue par e-mail Vinted." : "", op.origine === "import" ? "Importée depuis un fichier." : "",
+    op.article ? `Article : ${op.article}` : ""].filter(Boolean);
 
-  ouvrirFeuille(nouveau ? (annonce ? "Enregistrer la vente" : "Nouvelle opération") : "Modifier l’opération", `
-    <form id="form-op" data-id="${esc(op.id ?? "")}" data-annonce="${annonce ? esc(annonce.vinted_id) : ""}"
-      data-site="${esc(op.site ?? "")}" data-article="${esc(op.article ?? "")}" novalidate>
-      ${correspondance ? `<div class="encart">Une vente proche existe déjà : <strong>${esc(titreOperation(correspondance))}</strong>, ${prix(correspondance.montant)}, ${dateCourte(correspondance.date)}
-        <button class="btn btn-petit" type="button" data-action="lier-existante" data-op="${esc(correspondance.id)}" data-annonce="${esc(annonce.vinted_id)}">Lier à cette vente</button></div>` : ""}
-
+  ouvrirFeuille(nouveau ? "Nouvelle opération" : "Modifier l’opération", `
+    <form id="form-op" data-id="${esc(op.id ?? "")}" novalidate>
       <div class="segment segment-type" role="radiogroup" aria-label="Type d’opération">
         <label><input type="radio" name="type" value="achat" ${type === "achat" ? "checked" : ""}><span>Achat</span></label>
         <label><input type="radio" name="type" value="vente" ${type === "vente" ? "checked" : ""}><span>Vente</span></label>
       </div>
 
-      <label class="carte-montant"><span class="carte-montant-lib">Montant</span>
-        <span class="carte-montant-saisie"><input name="montant" inputmode="decimal" autocomplete="off" required
+      <label class="carte-montant"><span class="carte-montant-lib" id="lib-montant">${op.offert ? "Valeur (facultatif)" : "Montant"}</span>
+        <span class="carte-montant-saisie"><input name="montant" inputmode="decimal" autocomplete="off"
           value="${op.montant != null ? esc(String(op.montant).replace(".", ",")) : ""}" placeholder="0,00"><span aria-hidden="true">€</span></span></label>
 
       <div class="groupe">
         <label class="rangee-champ"><span>Date</span><input type="date" name="date" required value="${esc(op.date ?? aujourdhui())}"></label>
-        <label class="rangee-champ"><span>Marque</span><select name="marque">${optionsMarques(op.marque ?? "")}</select></label>
+        <label class="rangee-champ"><span>Marque</span><select name="marque">${optionsMarques(marque ?? "")}</select></label>
         <label class="rangee-champ" id="ligne-autre-marque" ${autreMarque ? "" : "hidden"}><span>Nom de la marque</span>
-          <input name="marque_autre" autocomplete="off" placeholder="Écrire la marque" value="${autreMarque ? esc(op.marque) : ""}"></label>
+          <input name="marque_autre" autocomplete="off" placeholder="Écrire la marque" value="${autreMarque ? esc(marque) : ""}"></label>
         <label class="rangee-champ"><span>Catégorie</span><select name="categorie">${optionsCategories(op.categorie ?? "")}</select></label>
-        <label class="rangee-champ" id="ligne-sous" ${aSous ? "" : "hidden"}><span>Sous-catégorie</span>
-          <select name="sous_categorie">${optionsSous(op.categorie, op.sous_categorie ?? "")}</select></label>
+        <label class="rangee-champ ${sous.actif ? "" : "inactive"}" id="ligne-sous"><span>Sous-catégorie</span>
+          <select name="sous_categorie" ${sous.actif ? "" : "disabled"}>${sous.html}</select></label>
+      </div>
+
+      <div class="groupe">
+        <label class="rangee-champ rangee-bascule"><span class="rb-txt">${badgeOffert}<span>Offert<small>Non compté dans le solde</small></span></span>
+          <input type="checkbox" class="interrupteur" name="offert" ${op.offert ? "checked" : ""}></label>
+        <label class="rangee-champ rangee-bascule"><span class="rb-txt">${badgeVinted}<span>Vinted<small>Acheté ou vendu sur Vinted</small></span></span>
+          <input type="checkbox" class="interrupteur" name="vinted" ${op.vinted ? "checked" : ""}></label>
       </div>
 
       <div class="groupe"><label class="sr" for="op-notes">Notes</label>
         <textarea id="op-notes" name="notes" class="groupe-notes" placeholder="Notes (facultatif)">${esc(op.notes ?? "")}</textarea></div>
 
-      ${info.length ? `<p class="note">${info.map(esc).join("<br>")}</p>` : ""}
+      ${infos.length ? `<p class="note">${infos.map(esc).join("<br>")}</p>` : ""}
       <p class="erreur" id="op-erreur" role="alert"></p>
       <div class="feuille-actions">
         <button class="btn btn-principal btn-large" type="submit">${libelle}</button>
         ${nouveau ? "" : `<button class="btn btn-danger btn-large" type="button" data-action="supprimer" data-id="${esc(op.id)}">Supprimer</button>`}
       </div>
     </form>`);
-}
-
-function trouverVenteExistante(annonce) {
-  const dejaLiees = new Set(etat.annonces.map((a) => a.operation_id).filter(Boolean));
-  const t = normaliser(annonce.titre);
-  return etat.ops.find((o) => {
-    if (o.type !== "vente" || dejaLiees.has(o.id) || !o.article) return false;
-    const a = normaliser(o.article);
-    return a === t || (a.length >= 4 && t.includes(a)) || (t.length >= 4 && a.includes(t));
-  }) ?? null;
 }
 
 function feuilleBudget() {
@@ -792,15 +585,267 @@ function feuilleBudget() {
     </form>`);
 }
 
-function feuilleCollerImport(texte = "") {
-  ouvrirFeuille("Coller un import", `
-    <form id="form-import" novalidate>
-      <p class="note" style="margin-top:0">Si le favori n’a pas pu envoyer ton dressing directement, il te propose de copier les annonces. Colle-les ici.</p>
-      <label class="champ">Contenu copié<textarea name="contenu" rows="6" placeholder="Colle ici">${esc(texte)}</textarea></label>
-      <p class="erreur" id="import-erreur" role="alert"></p>
-      <div class="feuille-actions"><button class="btn btn-principal btn-large" type="submit">Importer</button></div>
+// ---------------------------------------------------------------- Import d'un historique (CSV ou Excel)
+
+const CHAMPS_IMPORT = [
+  ["date", "Date", /date|jour/],
+  ["montant", "Montant", /montant|prix|amount|total|somme|valeur|€/],
+  ["type", "Achat ou vente", /^type|sens|nature|operation/],
+  ["marque", "Marque", /marque|brand/],
+  ["categorie", "Catégorie", /^cat/],
+  ["sous_categorie", "Sous-catégorie", /sous/],
+  ["offert", "Offert", /offert|cadeau/],
+  ["vinted", "Vinted", /vinted|plateforme|site/],
+  ["notes", "Notes", /note|comment|article|description|titre|libelle/],
+];
+const MOIS_FR = ["jan", "fev", "mar", "avr", "mai", "juin", "juil", "aou", "sep", "oct", "nov", "dec"];
+
+function lireCSV(texte) {
+  texte = texte.replace(/^﻿/, "");
+  const premiere = texte.split(/\r?\n/)[0] ?? "";
+  const sep = [";", ",", "\t"].map((s) => [s, premiere.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const lignes = [];
+  let ligne = [], champ = "", guillemets = false;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte[i];
+    if (guillemets) {
+      if (c === '"' && texte[i + 1] === '"') { champ += '"'; i++; } else if (c === '"') guillemets = false; else champ += c;
+    } else if (c === '"') guillemets = true;
+    else if (c === sep) { ligne.push(champ); champ = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && texte[i + 1] === "\n") i++;
+      ligne.push(champ); lignes.push(ligne); ligne = []; champ = "";
+    } else champ += c;
+  }
+  if (champ !== "" || ligne.length) { ligne.push(champ); lignes.push(ligne); }
+  return lignes.filter((l) => l.some((x) => String(x).trim() !== ""));
+}
+
+// Lecture minimale d'un classeur .xlsx (première feuille), sans bibliothèque externe
+async function lireXLSX(tampon) {
+  const v = new DataView(tampon), octets = new Uint8Array(tampon), dec = new TextDecoder();
+  let fin = -1;
+  for (let i = tampon.byteLength - 22; i >= Math.max(0, tampon.byteLength - 65557); i--) {
+    if (v.getUint32(i, true) === 0x06054b50) { fin = i; break; }
+  }
+  if (fin < 0) throw new Error("Ce fichier Excel est illisible. Enregistre-le en CSV et réessaie.");
+  const fichiers = {};
+  let p = v.getUint32(fin + 16, true);
+  for (let k = 0, n = v.getUint16(fin + 10, true); k < n && v.getUint32(p, true) === 0x02014b50; k++) {
+    const methode = v.getUint16(p + 10, true), taille = v.getUint32(p + 20, true);
+    const ln = v.getUint16(p + 28, true), le = v.getUint16(p + 30, true), lc = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    const nom = dec.decode(octets.subarray(p + 46, p + 46 + ln));
+    p += 46 + ln + le + lc;
+    if (!/^xl\/(sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/.test(nom)) continue;
+    const debut = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+    const brut = octets.subarray(debut, debut + taille);
+    if (methode === 0) fichiers[nom] = dec.decode(brut);
+    else if (methode === 8) {
+      const flux = new Blob([brut]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      fichiers[nom] = await new Response(flux).text();
+    }
+  }
+  const feuilles = Object.keys(fichiers).filter((k) => k.includes("worksheets/")).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)));
+  if (!feuilles.length) throw new Error("Aucune feuille trouvée dans ce fichier Excel.");
+  const xml = (s) => new DOMParser().parseFromString(s, "application/xml");
+  const tous = (noeud, nom) => [...noeud.getElementsByTagNameNS("*", nom)];
+  const partages = fichiers["xl/sharedStrings.xml"]
+    ? tous(xml(fichiers["xl/sharedStrings.xml"]), "si").map((si) => tous(si, "t").map((t) => t.textContent).join("")) : [];
+  const lignes = [];
+  for (const row of tous(xml(fichiers[feuilles[0]]), "row")) {
+    const ligne = [];
+    for (const c of tous(row, "c")) {
+      const ref = c.getAttribute("r") ?? "";
+      const lettres = ref.replace(/\d+/g, "");
+      const col = lettres ? [...lettres].reduce((t, ch) => t * 26 + ch.charCodeAt(0) - 64, 0) - 1 : ligne.length;
+      const t = c.getAttribute("t");
+      const val = tous(c, "v")[0]?.textContent ?? "";
+      let valeur;
+      if (t === "s") valeur = partages[Number(val)] ?? "";
+      else if (t === "inlineStr") valeur = tous(c, "t").map((x) => x.textContent).join("");
+      else if (t === "b") valeur = val === "1" ? "oui" : "non";
+      else if (t === "str" || t === "e") valeur = val;
+      else valeur = val === "" ? "" : Number(val);
+      ligne[col] = valeur;
+    }
+    lignes.push(Array.from(ligne, (x) => x ?? ""));
+  }
+  return lignes.filter((l) => l.some((x) => String(x).trim() !== ""));
+}
+
+async function lireFichier(fichier) {
+  if (/\.xlsx$/i.test(fichier.name)) return lireXLSX(await fichier.arrayBuffer());
+  if (/\.(xls|numbers)$/i.test(fichier.name)) throw new Error("Ce format n’est pas lu directement. Enregistre le fichier en .xlsx ou en CSV, puis réessaie.");
+  const tampon = await fichier.arrayBuffer();
+  let texte = new TextDecoder("utf-8").decode(tampon);
+  if (texte.includes("�")) texte = new TextDecoder("windows-1252").decode(tampon); // CSV d'Excel sous Windows
+  return lireCSV(texte);
+}
+
+function lireDate(v) {
+  const fmt = (a, m, j) => {
+    const d = new Date(Number(a), Number(m) - 1, Number(j));
+    return d.getFullYear() === Number(a) && d.getMonth() === Number(m) - 1 && d.getDate() === Number(j) ? isoDate(d) : null;
+  };
+  if (typeof v === "number" || /^\d{5}(\.\d+)?$/.test(String(v).trim())) {
+    const n = Number(v); // date Excel : nombre de jours depuis le 30/12/1899
+    if (n > 20000 && n < 80000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000);
+      return fmt(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    }
+    return null;
+  }
+  const s = String(v ?? "").trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return fmt(m[1], m[2], m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+  if (m) return fmt(m[3].length === 2 ? "20" + m[3] : m[3], m[2], m[1]);
+  m = normaliser(s).match(/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})/);
+  if (m) {
+    const i = MOIS_FR.findIndex((p) => m[2].startsWith(p));
+    if (i >= 0) return fmt(m[3], i + 1, m[1]);
+  }
+  return null;
+}
+
+function lireNombre(v) {
+  if (typeof v === "number") return v;
+  let s = String(v ?? "").trim().replace(/[€\s  ]|eur(os?)?$/gi, "").replace(/[−–]/g, "-");
+  const parentheses = /^\(.*\)$/.test(s);
+  s = s.replace(/[()]/g, "");
+  if (!s) return NaN;
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/,/g, "");
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? (parentheses ? -Math.abs(n) : n) : NaN;
+}
+
+function lireType(v) {
+  const t = normaliser(v);
+  if (!t) return null;
+  if (t === "a" || /^(achat|depense|sortie|debit|achete)/.test(t)) return "achat";
+  if (t === "v" || /^(vente|recette|entree|credit|vendu)/.test(t)) return "vente";
+  return null;
+}
+const lireOui = (v) => { const t = normaliser(v); return t.includes("vinted") || /^(oui|o|yes|y|x|1|vrai|true|offert|cadeau)$/.test(t); };
+
+function trouverCategorie(cat, sous) {
+  const c = normaliser(cat), s = normaliser(sous);
+  let categorie = c ? Object.keys(TAXONOMIE).find((k) => normaliser(k) === c) ?? String(cat).trim() : null;
+  let sousCategorie = null;
+  if (s) {
+    const dans = (k) => TAXONOMIE[k]?.find((x) => normaliser(x) === s);
+    if (categorie && dans(categorie)) sousCategorie = dans(categorie);
+    else if (!categorie) {
+      const k = Object.keys(TAXONOMIE).find((x) => dans(x));
+      if (k) { categorie = k; sousCategorie = dans(k); }
+    } else sousCategorie = String(sous).trim();
+  }
+  return { categorie, sous_categorie: sousCategorie };
+}
+
+const cleOp = (o) => [o.date, o.type, Number(o.montant).toFixed(2), normaliser(o.marque), normaliser(o.categorie)].join("|");
+
+function convertirImport() {
+  const { lignes, colonnes, typeDefaut } = etat.import;
+  const val = (ligne, champ) => (colonnes[champ] === "" || colonnes[champ] == null ? "" : ligne[Number(colonnes[champ])] ?? "");
+  const existantes = new Set(etat.ops.map(cleOp));
+  const pretes = [], illisibles = [];
+  let doublons = 0;
+  lignes.forEach((ligne, i) => {
+    const date = lireDate(val(ligne, "date"));
+    const brut = lireNombre(val(ligne, "montant"));
+    const offert = colonnes.offert !== "" && lireOui(val(ligne, "offert"));
+    if (!date || (!Number.isFinite(brut) && !offert)) { illisibles.push(i); return; }
+    const montant = Number.isFinite(brut) ? Math.round(Math.abs(brut) * 100) / 100 : 0;
+    const type = lireType(val(ligne, "type")) ?? (typeDefaut === "signe" ? (brut < 0 ? "achat" : "vente") : typeDefaut);
+    const op = {
+      date, type, montant, offert,
+      vinted: colonnes.vinted !== "" && lireOui(val(ligne, "vinted")),
+      marque: marqueCanonique(String(val(ligne, "marque")).trim() || null),
+      ...trouverCategorie(val(ligne, "categorie"), val(ligne, "sous_categorie")),
+      notes: String(val(ligne, "notes")).trim() || null,
+      origine: "import",
+    };
+    if (existantes.has(cleOp(op))) doublons++; else pretes.push(op);
+  });
+  return { pretes, illisibles, doublons };
+}
+
+function devinerColonnes(entetes) {
+  const colonnes = {}, prises = new Set();
+  for (const [champ, , motif] of CHAMPS_IMPORT) {
+    const i = entetes.findIndex((h, k) => !prises.has(k) && motif.test(normaliser(h)));
+    colonnes[champ] = i >= 0 ? String(i) : "";
+    if (i >= 0) prises.add(i);
+  }
+  return colonnes;
+}
+
+function ouvrirImport(nom, tableau) {
+  if (!tableau.length) throw new Error("Ce fichier ne contient aucune ligne.");
+  // La première ligne sert d'en-têtes si elle ne contient ni date ni montant
+  const avecEntetes = !tableau[0].some((x) => lireDate(x) || (typeof x === "number"));
+  const largeur = Math.max(...tableau.map((l) => l.length));
+  const entetes = avecEntetes
+    ? Array.from({ length: largeur }, (_, i) => String(tableau[0][i] ?? "").trim() || `Colonne ${i + 1}`)
+    : Array.from({ length: largeur }, (_, i) => `Colonne ${String.fromCharCode(65 + (i % 26))}`);
+  const lignes = avecEntetes ? tableau.slice(1) : tableau;
+  const colonnes = devinerColonnes(entetes);
+  const montants = colonnes.montant === "" ? [] : lignes.map((l) => lireNombre(l[Number(colonnes.montant)]));
+  const typeDefaut = colonnes.type === "" && montants.some((n) => n < 0) ? "signe" : "achat";
+  etat.import = { nom, entetes, lignes, colonnes, typeDefaut };
+  rendreImport();
+}
+
+function rendreImport() {
+  const imp = etat.import;
+  const choix = (champ) => `<option value="">Ignorer</option>` +
+    imp.entetes.map((h, i) => `<option value="${i}" ${imp.colonnes[champ] === String(i) ? "selected" : ""}>${esc(h)}</option>`).join("");
+  ouvrirFeuille("Importer un historique", `
+    <form id="form-import-fichier" novalidate>
+      <p class="note" style="margin-top:0">${esc(imp.nom)} : ${pluriel(imp.lignes.length, "ligne", "lignes")}. Indique quelle colonne correspond à quoi.</p>
+      <div class="groupe">
+        ${CHAMPS_IMPORT.map(([champ, libelle]) => `<label class="rangee-champ"><span>${libelle}${champ === "date" || champ === "montant" ? " *" : ""}</span>
+          <select name="${champ}" data-import="colonne">${choix(champ)}</select></label>`).join("")}
+      </div>
+      <div class="groupe">
+        <label class="rangee-champ"><span>Sans type indiqué</span><select name="typeDefaut" data-import="type">
+          <option value="achat" ${imp.typeDefaut === "achat" ? "selected" : ""}>Achat</option>
+          <option value="vente" ${imp.typeDefaut === "vente" ? "selected" : ""}>Vente</option>
+          <option value="signe" ${imp.typeDefaut === "signe" ? "selected" : ""}>Selon le signe (− = achat)</option>
+        </select></label>
+      </div>
+      <div id="apercu-import">${apercuImport()}</div>
     </form>`);
 }
+
+function apercuImport() {
+  const { pretes, illisibles, doublons } = convertirImport();
+  const details = [
+    illisibles.length ? `${pluriel(illisibles.length, "ligne ignorée", "lignes ignorées")} (date ou montant illisible, ligne${illisibles.length > 1 ? "s" : ""} ${illisibles.slice(0, 5).map((i) => i + 2).join(", ")}${illisibles.length > 5 ? "…" : ""})` : "",
+    doublons ? `${pluriel(doublons, "ligne déjà présente", "lignes déjà présentes")} dans l’app` : "",
+  ].filter(Boolean);
+  return `<h3 class="titre-apercu">Aperçu</h3>
+    ${pretes.length ? `<div class="liste apercu">${pretes.slice(0, 4).map((o) => ligneOperation(o, true)).join("")}</div>` : `<div class="vide">Aucune ligne lisible avec ces colonnes : vérifie la date et le montant.</div>`}
+    ${details.length ? `<p class="note">${details.map(esc).join("<br>")}</p>` : ""}
+    <p class="erreur" id="import-erreur" role="alert"></p>
+    <div class="feuille-actions"><button class="btn btn-principal btn-large" type="submit" ${pretes.length ? "" : "disabled"}>Importer ${pluriel(pretes.length, "opération", "opérations")}</button></div>`;
+}
+
+function telecharger(nom, contenu) {
+  const fichier = new File(["﻿" + contenu], nom, { type: "text/csv" });
+  if (navigator.canShare?.({ files: [fichier] })) {
+    return navigator.share({ files: [fichier], title: nom }).catch(() => {});
+  }
+  const url = URL.createObjectURL(fichier);
+  const a = Object.assign(document.createElement("a"), { href: url, download: nom });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+const celluleCSV = (v) => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 // ---------------------------------------------------------------- Actions
 
@@ -812,33 +857,16 @@ function toast(message) {
   toast.minuteur = setTimeout(() => t.classList.remove("visible"), 3200);
 }
 
-async function copier(texte) {
-  try {
-    await navigator.clipboard.writeText(texte);
-    toast("Copié");
-  } catch {
-    const zone = document.createElement("textarea");
-    zone.value = texte;
-    document.body.appendChild(zone);
-    zone.select();
-    const ok = document.execCommand("copy");
-    zone.remove();
-    toast(ok ? "Copié" : "Copie impossible : sélectionne le texte à la main.");
-  }
-}
-
-function changerVue(vue, ancre) {
+function changerVue(vue) {
   etat.vue = vue;
   etat.vueChangee = true;
   rendre();
-  if (ancre) document.getElementById(ancre)?.scrollIntoView({ block: "start" });
 }
 
 const actions = {
-  vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue, el.dataset.ancre); },
+  vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue); },
   mois: (el) => {
-    const n = Number(el.dataset.n);
-    const suivant = decalerMois(etat.mois, n);
+    const suivant = decalerMois(etat.mois, Number(el.dataset.n));
     if (suivant > moisCourant()) return;
     etat.mois = suivant;
     rendre();
@@ -854,7 +882,6 @@ const actions = {
     rendre();
   },
   filtre: (el) => { etat.filtre = el.dataset.filtre; rendre(); },
-  "filtre-dressing": (el) => { etat.filtreDressing = el.dataset.filtre; rendre(); },
   nouvelle: () => feuilleOperation({ type: "achat" }),
   editer: (el) => {
     const op = etat.ops.find((o) => o.id === el.dataset.id);
@@ -883,68 +910,16 @@ const actions = {
       await recharger();
     } catch (e) { toast(traduire(e).message); }
   },
-  vendue: (el) => {
-    const a = etat.annonces.find((x) => String(x.vinted_id) === el.dataset.id);
-    if (!a) return;
-    feuilleOperation({ type: "vente", site: "Vinted", montant: a.prix, article: a.titre, marque: a.marque, date: aujourdhui() }, a);
-  },
-  "lier-existante": async (el) => {
-    try {
-      await api.lierAnnonce(el.dataset.annonce, el.dataset.op);
-      fermerFeuille();
-      toast("Annonce liée à la vente");
-      await recharger();
-    } catch (e) { toast(traduire(e).message); }
-  },
-  "effacer-annonce": async (el) => {
-    if (el.dataset.confirme !== "1") {
-      el.dataset.confirme = "1";
-      el.textContent = "Confirmer";
-      return;
-    }
-    try {
-      await api.effacerAnnonce(el.dataset.id);
-      toast("Annonce effacée de la liste");
-      await recharger();
-    } catch (e) { toast(traduire(e).message); }
-  },
-  copier: (el) => copier(el.dataset.texte),
-  "coller-import": async () => {
-    let texte = "";
-    try { texte = await navigator.clipboard.readText(); } catch { /* lecture refusée : collage manuel */ }
-    feuilleCollerImport(texte.includes('"suivimode"') ? texte : "");
-  },
-  regenerer: async (el) => {
-    if (el.dataset.confirme !== "1") {
-      el.dataset.confirme = "1";
-      el.textContent = "Confirmer : l’ancienne clé cessera de marcher";
-      return;
-    }
-    try {
-      await api.regenererJeton();
-      toast("Nouvelle clé créée : recopie l’adresse et le favori");
-      await recharger();
-    } catch (e) { toast(traduire(e).message); }
-  },
-  export: async () => {
-    const entetes = ["date", "type", "montant", "marque", "categorie", "sous_categorie", "article", "site", "origine", "notes"];
-    const cellule = (v) => {
-      const s = String(v ?? "");
-      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const lignes = etat.ops.map((o) => entetes.map((k) => cellule(k === "montant" ? String(o.montant).replace(".", ",") : o[k])).join(";"));
-    const csv = "﻿" + [entetes.join(";"), ...lignes].join("\n");
-    const nom = `suivi-mode-${aujourdhui()}.csv`;
-    const fichier = new File([csv], nom, { type: "text/csv" });
-    if (navigator.canShare?.({ files: [fichier] })) {
-      try { await navigator.share({ files: [fichier], title: nom }); return; } catch { /* partage annulé */ }
-    }
-    const url = URL.createObjectURL(fichier);
-    const a = Object.assign(document.createElement("a"), { href: url, download: nom });
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  modele: () => telecharger("modele-suivi-mode.csv", [
+    COLONNES_CSV.join(";"),
+    "09/12/2026;achat;28,00;Sézane;Robes;Robes midi;non;non;",
+    "05/12/2026;vente;18,00;Zara;Hauts;T-shirts;non;oui;Vendu sur Vinted",
+  ].join("\n")),
+  export: () => {
+    const lignes = etat.ops.map((o) => COLONNES_CSV.map((k) => celluleCSV(
+      k === "montant" ? String(o.montant).replace(".", ",") : k === "offert" || k === "vinted" ? (o[k] ? "oui" : "non") : o[k],
+    )).join(";"));
+    telecharger(`suivi-mode-${aujourdhui()}.csv`, [COLONNES_CSV.join(";"), ...lignes].join("\n"));
   },
   deconnexion: async () => {
     await api.deconnexion();
@@ -972,8 +947,14 @@ feuille.addEventListener("click", (e) => {
   surClic(e);
 });
 
-// Formulaire d'opération : libellé du bouton, marque « Autre », sous-catégories
 feuille.addEventListener("change", (e) => {
+  // Import : nouvelle correspondance de colonnes → nouvel aperçu
+  if (e.target.dataset.import) {
+    if (e.target.dataset.import === "colonne") etat.import.colonnes[e.target.name] = e.target.value;
+    else etat.import.typeDefaut = e.target.value;
+    document.getElementById("apercu-import").innerHTML = apercuImport();
+    return;
+  }
   const form = e.target.closest("#form-op");
   if (!form) return;
   const champ = e.target.name;
@@ -986,8 +967,14 @@ feuille.addEventListener("change", (e) => {
     if (!ligne.hidden) ligne.querySelector("input").focus();
   }
   if (champ === "categorie") {
-    form.querySelector('[name="sous_categorie"]').innerHTML = optionsSous(e.target.value, "");
-    form.querySelector("#ligne-sous").hidden = !(TAXONOMIE[e.target.value]?.length);
+    const sous = etatSous(e.target.value, "");
+    const select = form.querySelector('[name="sous_categorie"]');
+    select.innerHTML = sous.html;
+    select.disabled = !sous.actif;
+    form.querySelector("#ligne-sous").classList.toggle("inactive", !sous.actif);
+  }
+  if (champ === "offert") {
+    form.querySelector("#lib-montant").textContent = e.target.checked ? "Valeur (facultatif)" : "Montant";
   }
 });
 
@@ -997,13 +984,25 @@ app.addEventListener("input", (e) => {
   document.getElementById("liste-ops").innerHTML = listeOperations();
 });
 
+app.addEventListener("change", async (e) => {
+  if (e.target.id !== "fichier-import") return;
+  const fichier = e.target.files?.[0];
+  e.target.value = "";
+  if (!fichier) return;
+  try {
+    ouvrirImport(fichier.name, await lireFichier(fichier));
+  } catch (err) {
+    toast(err.message || "Fichier illisible.");
+  }
+});
+
 async function soumettre(e) {
   const form = e.target;
   e.preventDefault();
   const d = new FormData(form);
   const bouton = form.querySelector('button[type="submit"]');
   const erreur = (id, msg) => { const p = document.getElementById(id); if (p) p.textContent = msg; };
-  bouton && (bouton.disabled = true);
+  if (bouton) bouton.disabled = true;
   try {
     switch (form.id) {
       case "form-auth": {
@@ -1028,32 +1027,30 @@ async function soumettre(e) {
         return;
       }
       case "form-op": {
-        const montant = lireMontant(d.get("montant"));
+        const offert = d.get("offert") === "on";
+        const brut = String(d.get("montant") ?? "").trim();
+        const montant = brut === "" && offert ? 0 : lireMontant(brut);
         if (!(montant >= 0)) throw new Error("Indique un montant, par exemple 18,50.");
         const date = String(d.get("date"));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Indique une date.");
         const texte = (k) => String(d.get(k) ?? "").trim() || null;
         const choixMarque = texte("marque");
-        const marque = choixMarque === "__autre" ? texte("marque_autre") : choixMarque;
+        const marque = choixMarque === "__autre" ? marqueCanonique(texte("marque_autre")) : choixMarque;
         if (choixMarque === "__autre" && !marque) throw new Error("Écris le nom de la marque, ou choisis-en une dans la liste.");
         const categorie = texte("categorie");
         const op = {
           type: d.get("type"), montant, date, marque, categorie,
-          sous_categorie: categorie && !form.querySelector("#ligne-sous").hidden ? texte("sous_categorie") : null,
-          notes: texte("notes"),
+          sous_categorie: categorie ? texte("sous_categorie") : null,
+          offert, vinted: d.get("vinted") === "on", notes: texte("notes"),
         };
         if (form.dataset.id) {
           op.id = form.dataset.id;
           op.statut = "valide";
-        } else {
-          op.site = form.dataset.site || null;
-          op.article = form.dataset.article || null;
         }
-        const enregistree = await api.enregistrerOperation(op);
-        if (form.dataset.annonce) await api.lierAnnonce(form.dataset.annonce, enregistree.id);
+        await api.enregistrerOperation(op);
         fermerFeuille();
         toast(form.dataset.id ? "Opération enregistrée" : op.type === "vente" ? "Vente ajoutée" : "Achat ajouté");
-        if (!form.dataset.id && etat.periode === "mois" && op.date.slice(0, 7) <= moisCourant()) etat.mois = op.date.slice(0, 7);
+        if (!form.dataset.id && etat.periode === "mois" && date.slice(0, 7) <= moisCourant()) etat.mois = date.slice(0, 7);
         await recharger();
         return;
       }
@@ -1076,34 +1073,25 @@ async function soumettre(e) {
         await recharger();
         return;
       }
-      case "form-profil": {
-        const url = String(d.get("profil")).trim().split(/[?#]/)[0];
-        if (url && !/^https:\/\/(www\.)?vinted\.[a-z.]+\/member\/\d+/i.test(url)) {
-          throw new Error("Le lien doit ressembler à https://www.vinted.fr/member/123456789-pseudo");
-        }
-        await api.majParametres({ vinted_profil_url: url || null });
-        toast("Lien du profil enregistré");
-        await recharger();
-        return;
-      }
-      case "form-import": {
-        let donnees;
-        try { donnees = JSON.parse(String(d.get("contenu"))); } catch { throw new Error("Ce contenu n’est pas un import du favori « → Suivi mode »."); }
-        if (!Array.isArray(donnees?.annonces) || !donnees.annonces.length) throw new Error("Aucune annonce dans ce contenu.");
-        const r = await api.importerDressing(donnees.annonces, donnees.complet === true);
+      case "form-import-fichier": {
+        const { pretes } = convertirImport();
+        if (!pretes.length) throw new Error("Aucune opération à importer.");
+        await api.importerOperations(pretes);
         fermerFeuille();
-        toast(`${r.recues} annonces importées${r.retirees ? `, ${r.retirees} sorties du dressing` : ""}`);
-        etat.filtreDressing = "en_ligne";
+        toast(`${pluriel(pretes.length, "opération importée", "opérations importées")}`);
+        etat.periode = "12";
+        etat.vueChangee = true;
+        etat.vue = "accueil";
         await recharger();
         return;
       }
     }
   } catch (err) {
     const msg = traduire(err).message;
-    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import": "import-erreur" }[form.id];
+    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import-fichier": "import-erreur" }[form.id];
     if (cible) erreur(cible, msg); else toast(msg);
   } finally {
-    if (bouton) bouton.disabled = false;
+    if (bouton && document.body.contains(bouton)) bouton.disabled = false;
   }
 }
 app.addEventListener("submit", soumettre);
