@@ -27,6 +27,7 @@ const COLONNES_CSV = ["date", "type", "montant", "marque", "categorie", "sous_ca
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const eurosRonds = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const prix = (n) => euros.format(Number(n) || 0);
+const prixRond = (n) => eurosRonds.format(Math.round(Number(n) || 0));
 const signe = (n) => (n > 0 ? "+" : n < 0 ? "−" : "");
 const prixSigne = (n) => signe(n) + euros.format(Math.abs(n));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -62,6 +63,7 @@ const ICONES = {
   reglages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   gauche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>',
   droite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+  wishlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/></svg>',
   cadeau: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8.5V21M12 8.5c-1.5-3-5-4-5.5-1.8C6 9 12 8.5 12 8.5zM12 8.5c1.5-3 5-4 5.5-1.8C18 9 12 8.5 12 8.5z"/></svg>',
 };
 const badgeOffert = `<span class="badge badge-offert" title="Offert" role="img" aria-label="Offert">${ICONES.cadeau}</span>`;
@@ -127,6 +129,18 @@ function apiSupabase() {
     async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites").maybeSingle()); },
     async majParametres(champs) { ok(await sb.from("parametres").update(champs).eq("user_id", uid)); },
     async budgets() { return ok(await sb.from("budgets").select("*")); },
+    async wishlist() { return ok(await sb.from("wishlist").select("*").order("created_at", { ascending: false })); },
+    async enregistrerSouhait(w) {
+      const { id, ...champs } = w;
+      if (id) return ok(await sb.from("wishlist").update(champs).eq("id", id).select().single());
+      return ok(await sb.from("wishlist").insert(champs).select().single());
+    },
+    async supprimerSouhait(id) { ok(await sb.from("wishlist").delete().eq("id", id)); },
+    async apercuLien(url) {
+      const { data, error } = await sb.functions.invoke("wishlist-apercu", { body: { url } });
+      if (error) throw traduire(error);
+      return data;
+    },
     async fixerBudget(mois, montant) {
       if (montant === null) return ok(await sb.from("budgets").delete().eq("mois", mois));
       ok(await sb.from("budgets").upsert({ mois, montant }, { onConflict: "user_id,mois" }));
@@ -150,12 +164,16 @@ const etat = {
   ops: [],
   params: null,
   budgets: [],
+  wishlist: [],
+  toutesMarques: false,
+  voirAchetes: false,
+  glissement: null,
   import: null,
 };
 
 async function charger() {
-  const [ops, params, budgets] = await Promise.all([api.operations(), api.parametres(), api.budgets()]);
-  Object.assign(etat, { ops, params, budgets });
+  const [ops, params, budgets, wishlist] = await Promise.all([api.operations(), api.parametres(), api.budgets(), api.wishlist()]);
+  Object.assign(etat, { ops, params, budgets, wishlist });
 }
 
 async function recharger() {
@@ -217,14 +235,16 @@ function rendre() {
 }
 
 function coque() {
-  const vues = { accueil: vueAccueil, operations: vueOperations, reglages: vueReglages };
+  const vues = { accueil: vueAccueil, operations: vueOperations, wishlist: vueWishlist, reglages: vueReglages };
+  const glisse = etat.glissement ? `glisse-${etat.glissement}` : "";
+  etat.glissement = null;
   const onglet = (id, libelle) =>
     `<button class="onglet" data-action="vue" data-vue="${id}" ${etat.vue === id ? 'aria-current="page"' : ""}>${ICONES[id]}<span>${libelle}</span></button>`;
-  return `<main class="page">${vues[etat.vue]()}</main>
+  return `<main class="page ${glisse}">${vues[etat.vue]()}</main>
   <nav class="onglets" aria-label="Navigation">
     ${onglet("accueil", "Accueil")}${onglet("operations", "Opérations")}
     <button class="onglet onglet-ajout" data-action="nouvelle"><span class="onglet-ajout-rond">${ICONES.ajout}</span><span>Ajouter</span></button>
-    ${onglet("reglages", "Réglages")}
+    ${onglet("wishlist", "Wishlist")}${onglet("reglages", "Réglages")}
   </nav>`;
 }
 
@@ -285,9 +305,11 @@ function vueAccueil() {
         : `<div class="vide"><strong>Aucune opération sur cette période</strong>Ajoute un achat ou une vente avec le bouton Ajouter, ou importe ton historique depuis Réglages.</div>`}
     </section>
 
+    ${ops.length ? `<section class="bloc"><div class="bloc-tete"><h2>Par marque</h2></div>${resumeMarques(ops)}</section>` : ""}
+
     ${ops.length ? `<section class="bloc">
       <div class="bloc-tete"><h2>Dernières opérations</h2>${ops.length > 5 ? `<button class="btn-lien" data-action="vue" data-vue="operations">Tout voir</button>` : ""}</div>
-      <div class="liste">${ops.slice(0, 5).map(ligneOperation).join("")}</div>
+      <div class="liste">${ops.slice(0, 5).map((o) => ligneOperation(o)).join("")}</div>
     </section>` : ""}`;
 }
 
@@ -304,15 +326,12 @@ function blocBudget(b) {
   const reste = total - depense;
   const p = total > 0 ? Math.min(100, Math.max(0, (depense / total) * 100)) : depense > 0 ? 100 : 0;
   const depasse = reste < 0;
-  const libelle = parMois ? `Budget du mois : ${prix(total)}` : `Budget sur ${mois.length} mois : ${prix(total)}`;
-  const notes = [
-    deduites ? "Les ventes sont déduites des achats." : "",
-    !parMois && budgets.length < mois.length ? `Budget défini pour ${budgets.length} mois sur ${mois.length}.` : "",
-  ].filter(Boolean).join(" ");
+  const libelle = parMois ? `Budget du mois : ${prixRond(total)}` : `Budget sur ${mois.length} mois : ${prixRond(total)}`;
+  const notes = !parMois && budgets.length < mois.length ? `Budget défini pour ${budgets.length} mois sur ${mois.length}.` : "";
   const balise = parMois ? "button" : "div";
   return `<${balise} class="budget ${depasse ? "depasse" : ""}" ${parMois ? 'data-action="budget"' : ""}>
     <span class="budget-libelle">${libelle}</span>
-    <span class="budget-ligne"><strong>${depasse ? `Dépassé de ${prix(-reste)}` : `${prix(reste)} restants`}</strong><span class="discret">${prix(Math.max(depense, 0))} dépensés</span></span>
+    <span class="budget-ligne"><strong>${depasse ? `Dépassé de ${prixRond(-reste)}` : `${prixRond(reste)} restants`}</strong><span class="discret">${prixRond(Math.max(depense, 0))} dépensés</span></span>
     <span class="jauge" role="img" aria-label="${Math.round(p)} % du budget utilisé"><span class="jauge-rempli" style="--p:${p.toFixed(1)}%"></span></span>
     ${notes ? `<span class="budget-note">${notes}</span>` : ""}
   </${balise}>`;
@@ -354,10 +373,10 @@ function regrouper(ops, cle) {
   const groupes = new Map();
   for (const o of ops) {
     const nom = cle(o);
-    if (!groupes.has(nom)) groupes.set(nom, { nom, solde: 0, achats: 0, ops: [] });
+    if (!groupes.has(nom)) groupes.set(nom, { nom, solde: 0, achats: 0, ventes: 0, depense: 0, ops: [] });
     const g = groupes.get(nom);
     g.solde += soldeOp(o);
-    if (o.type === "achat") g.achats += 1;
+    if (o.type === "achat") { g.achats += 1; if (compte(o)) g.depense += Number(o.montant); } else g.ventes += 1;
     g.ops.push(o);
   }
   return [...groupes.values()].sort((a, b) => Math.abs(b.solde) - Math.abs(a.solde) || b.achats - a.achats || a.nom.localeCompare(b.nom, "fr"));
@@ -376,7 +395,7 @@ function resumeCategories(ops) {
   const max = Math.max(1, ...categories.map((g) => Math.abs(g.solde)));
   return `<div class="liste">${categories.map((g) => {
     const sous = regrouper(g.ops, (o) => o.sous_categorie || "Sans sous-catégorie");
-    const depliable = g.nom !== "Sans catégorie" && !(sous.length === 1 && sous[0].nom === "Sans sous-catégorie");
+    const depliable = g.nom !== "Sans catégorie";
     const ouverte = depliable && etat.ouvertes.has(g.nom);
     return `<div class="categorie ${ouverte ? "ouverte" : ""}">
       ${depliable
@@ -385,6 +404,24 @@ function resumeCategories(ops) {
       ${ouverte ? `<div class="sous-liste">${sous.map((s) => `<div class="ligne ligne-sous">${ligneGroupe(s, max, true)}<span class="chevron chevron-vide"></span></div>`).join("")}</div>` : ""}
     </div>`;
   }).join("")}</div>`;
+}
+
+function resumeMarques(ops) {
+  const marques = regrouper(ops, (o) => marqueCanonique(o.marque) || "Sans marque")
+    .sort((a, b) => (a.nom === "Sans marque") - (b.nom === "Sans marque"));
+  const max = Math.max(1, ...marques.map((g) => Math.abs(g.solde)));
+  const visibles = etat.toutesMarques ? marques : marques.slice(0, 6);
+  const lignes = visibles.map((g) => {
+    const meta = [g.achats ? pluriel(g.achats, "achat", "achats") : "", g.ventes ? pluriel(g.ventes, "vente", "ventes") : ""].filter(Boolean).join(", ");
+    const largeur = ((Math.abs(g.solde) / max) * 100).toFixed(1);
+    return `<div class="ligne"><span class="ligne-txt"><span class="ligne-titre">${esc(g.nom)}</span>
+        <span class="ligne-meta">${meta}${g.depense ? `, ${prixRond(g.depense)} dépensés` : ""}</span>
+        <span class="barre" aria-hidden="true"><span class="barre-rempli ${classeSigne(g.solde)}" style="width:${largeur}%"></span></span></span>
+      <span class="ligne-droite"><span class="montant ${classeSigne(g.solde)}">${prixSigne(g.solde)}</span></span></div>`;
+  }).join("");
+  const reste = marques.length - visibles.length;
+  return `<div class="liste">${lignes}</div>${marques.length > 6
+    ? `<button class="btn-lien" data-action="toutes-marques">${reste ? `Voir les ${reste} autres marques` : "Voir moins de marques"}</button>` : ""}`;
 }
 
 function titreOperation(o) {
@@ -434,8 +471,189 @@ function listeOperations() {
   return [...groupes].map(([m, ops]) => {
     const net = somme(ops, soldeOp);
     return `<div class="groupe-mois"><h2>${nomMois(m)}</h2><span class="montant ${classeSigne(net)}">${prixSigne(net)}</span></div>
-      <div class="liste">${ops.map(ligneOperation).join("")}</div>`;
+      <div class="liste">${ops.map((o) => ligneOperation(o)).join("")}</div>`;
   }).join("");
+}
+
+// ----- Wishlist
+
+function vueWishlist() {
+  const aAcheter = etat.wishlist.filter((w) => !w.achete);
+  const achetes = etat.wishlist.filter((w) => w.achete);
+  const total = somme(aAcheter, (w) => w.prix);
+  return `<header class="entete"><h1>Wishlist</h1></header>
+    <form id="form-lien" class="carte" novalidate>
+      <h3>Ajouter depuis un lien</h3>
+      <p class="discret">Colle le lien d’un article : l’app lit son titre, sa marque et son prix, et devine sa catégorie.</p>
+      <div class="saisie-lien">
+        <input name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://…" aria-label="Lien de l’article">
+        <button class="btn btn-petit" type="button" data-action="coller-lien">Coller</button>
+      </div>
+      <p class="erreur" id="lien-erreur" role="alert"></p>
+      <div class="rangee rangee-serree">
+        <button class="btn btn-petit btn-principal" type="submit">Récupérer l’article</button>
+        <button class="btn btn-petit" type="button" data-action="souhait-manuel">Ajouter à la main</button>
+      </div>
+    </form>
+
+    <div class="bloc-tete bloc"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prix(total)}</span>` : ""}</div>
+    ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>`
+      : `<div class="vide"><strong>Ta wishlist est vide</strong>Colle le lien d’un article repéré en ligne, ou ajoute-le à la main.</div>`}
+    ${achetes.length ? `<button class="btn-lien" data-action="voir-achetes">${etat.voirAchetes ? "Masquer" : "Voir"} ${pluriel(achetes.length, "article acheté", "articles achetés")}</button>
+      ${etat.voirAchetes ? `<div class="liste achetes">${achetes.map((w) => ligneSouhait(w)).join("")}</div>` : ""}` : ""}`;
+}
+
+function ligneSouhait(w) {
+  const meta = [w.marque, w.sous_categorie || w.categorie].filter(Boolean).join(", ") || w.site || "";
+  const vignette = w.image
+    ? `<img class="vignette" src="${esc(w.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="vignette vignette-vide">${ICONES.wishlist}</span>`;
+  return `<button class="ligne ligne-souhait" type="button" data-action="souhait" data-id="${esc(w.id)}">${vignette}
+    <span class="ligne-txt"><span class="ligne-titre">${esc(w.titre)}</span><span class="ligne-meta">${esc(meta)}</span></span>
+    <span class="ligne-droite"><span class="montant">${w.prix != null ? prix(w.prix) : ""}</span></span></button>`;
+}
+
+function feuilleSouhait(w, info = "") {
+  const nouveau = !w.id;
+  const marque = marqueCanonique(w.marque);
+  const autreMarque = marque && !MARQUES.includes(marque);
+  const sous = etatSous(w.categorie, w.sous_categorie ?? "");
+  ouvrirFeuille(nouveau ? "Ajouter à la wishlist" : "Article de la wishlist", `
+    <form id="form-souhait" data-id="${esc(w.id ?? "")}" data-image="${esc(w.image ?? "")}" data-site="${esc(w.site ?? "")}" novalidate>
+      ${info ? `<p class="encart">${esc(info)}</p>` : ""}
+      ${w.image ? `<img class="souhait-image" src="${esc(w.image)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <div class="groupe"><label class="rangee-champ"><span>Titre</span>
+        <input name="titre" autocomplete="off" placeholder="Robe midi en lin" value="${esc(w.titre ?? "")}"></label></div>
+      <label class="carte-montant"><span class="carte-montant-lib">Prix</span>
+        <span class="carte-montant-saisie"><input name="prix" inputmode="decimal" autocomplete="off"
+          value="${w.prix != null ? esc(String(w.prix).replace(".", ",")) : ""}" placeholder="0,00"><span aria-hidden="true">€</span></span></label>
+      <div class="groupe">
+        <label class="rangee-champ"><span>Marque</span><select name="marque">${optionsMarques(marque ?? "")}</select></label>
+        <label class="rangee-champ" id="ligne-autre-marque" ${autreMarque ? "" : "hidden"}><span>Nom de la marque</span>
+          <input name="marque_autre" autocomplete="off" placeholder="Écrire la marque" value="${autreMarque ? esc(marque) : ""}"></label>
+        <label class="rangee-champ"><span>Catégorie</span><select name="categorie">${optionsCategories(w.categorie ?? "")}</select></label>
+        <label class="rangee-champ ${sous.actif ? "" : "inactive"}" id="ligne-sous"><span>Sous-catégorie</span>
+          <select name="sous_categorie" ${sous.actif ? "" : "disabled"}>${sous.html}</select></label>
+        <label class="rangee-champ"><span>Lien</span><input name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://…" value="${esc(w.url ?? "")}"></label>
+      </div>
+      <div class="groupe"><label class="sr" for="souhait-notes">Notes</label>
+        <textarea id="souhait-notes" name="notes" class="groupe-notes" placeholder="Notes : taille, couleur… (facultatif)">${esc(w.notes ?? "")}</textarea></div>
+      <p class="erreur" id="souhait-erreur" role="alert"></p>
+      <div class="feuille-actions">
+        <button class="btn btn-principal btn-large" type="submit">${nouveau ? "Ajouter à la wishlist" : "Enregistrer"}</button>
+        ${!nouveau && !w.achete ? `<button class="btn btn-large" type="button" data-action="souhait-achete" data-id="${esc(w.id)}">Je l’ai acheté</button>` : ""}
+        ${!nouveau && w.url ? `<a class="btn btn-large" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien</a>` : ""}
+        ${nouveau ? "" : `<button class="btn btn-danger btn-large" type="button" data-action="souhait-supprimer" data-id="${esc(w.id)}">Retirer de la wishlist</button>`}
+      </div>
+    </form>`);
+}
+
+// Lien collé → informations de l'article
+const DOMAINES_MARQUES = {
+  "sezane.com": "Sézane", "mango.com": "Mango", "promod.fr": "Promod", "promod.com": "Promod",
+  "petit-bateau.fr": "Petit Bateau", "petit-bateau.com": "Petit Bateau", "zara.com": "Zara", "hm.com": "H&M",
+  "octobre-editions.com": "Octobre Éditions", "octobre-editions.fr": "Octobre Éditions", "monoprix.fr": "Monoprix",
+};
+
+function extraireLien(texte) {
+  const m = String(texte ?? "").match(/https?:\/\/[^\s<>"']+/i);
+  if (!m) return null;
+  try {
+    return new URL(m[0]).href;
+  } catch {
+    return null;
+  }
+}
+
+// Ce que l'adresse seule apprend : marque (domaine) et titre (dernier segment)
+function devinerDepuisLien(url) {
+  const u = new URL(url);
+  const hote = u.hostname.replace(/^www\d?\./, "");
+  const marque = Object.entries(DOMAINES_MARQUES).find(([d]) => hote === d || hote.endsWith("." + d))?.[1] ?? null;
+  let segment = "";
+  try { segment = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? ""); } catch { /* adresse mal encodée */ }
+  segment = segment.replace(/\.(html?|php|aspx?)$/i, "").replace(/[-_+]p?\d{5,}.*$/i, "").replace(/[-_+]+/g, " ").replace(/\b\d{4,}\b/g, "").trim();
+  const titre = segment.length >= 4 && /[a-z]{3}/i.test(segment) ? segment.charAt(0).toUpperCase() + segment.slice(1) : null;
+  return { marque, titre, site: hote };
+}
+
+const MOTS_CATEGORIES = [
+  // [motif sur le texte normalisé, catégorie, sous-catégorie, indice faible]
+  [/\bcombinaisons?\b|\bjumpsuits?\b|\bcombi\b/, "Robes", "Combinaisons"],
+  [/\brobes?\b|\bdress(es)?\b/, "Robes", null],
+  [/\bjupes?\b|\bskirts?\b/, "Jupes", null],
+  [/\bt[- ]?shirts?\b|\btee[- ]?shirts?\b|\btees?\b/, "Hauts", "T-shirts"],
+  [/\bchemises?\b|\bchemisiers?\b|\bblouses?\b|\bshirts?\b/, "Hauts", "Chemises et blouses"],
+  [/\bdebardeurs?\b|\btops?\b|\bcaracos?\b|\bbodys?\b/, "Hauts", "Tops et débardeurs"],
+  [/\bsweaters?\b|\bpulls?\b|\bjumpers?\b|\bpullovers?\b/, "Pulls et gilets", "Pulls"],
+  [/\bsweat[- ]?shirts?\b|\bsweats?\b|\bhoodies?\b/, "Hauts", "Sweats"],
+  [/\bgilets?\b|\bcardigans?\b/, "Pulls et gilets", "Gilets"],
+  [/\bblazers?\b/, "Vestes et manteaux", "Blazers"],
+  [/\btrench[- ]?coats?\b|\btrenchs?\b/, "Vestes et manteaux", "Trenchs"],
+  [/\bdoudounes?\b|\bpuffers?\b/, "Vestes et manteaux", "Doudounes"],
+  [/\bmanteaux?\b|\bcoats?\b|\bcabans?\b|\bparkas?\b/, "Vestes et manteaux", "Manteaux"],
+  [/\bvestes?\b|\bblousons?\b|\bjackets?\b|\bperfectos?\b/, "Vestes et manteaux", "Vestes"],
+  [/\bleggings?\b/, "Pantalons et jeans", "Leggings"],
+  [/\bshorts?\b|\bbermudas?\b/, "Pantalons et jeans", "Shorts"],
+  [/\bpantalons?\b|\btrousers\b|\bpants\b|\bchinos?\b/, "Pantalons et jeans", "Pantalons"],
+  [/\bjeans?\b|\bdenim\b/, "Pantalons et jeans", "Jeans", true],
+  [/\bbaskets?\b|\bsneakers?\b|\btennis\b/, "Chaussures", "Baskets"],
+  [/\bbottines?\b|\bbottes?\b|\bboots?\b/, "Chaussures", "Bottes et bottines"],
+  [/\bsandales?\b|\bsandals?\b|\bmules?\b|\bespadrilles?\b/, "Chaussures", "Sandales"],
+  [/\bescarpins?\b|\bpumps\b|\bheels\b/, "Chaussures", "Escarpins"],
+  [/\bballerines?\b|\bballet flats?\b|\bmary ?janes?\b/, "Chaussures", "Ballerines"],
+  [/\bmocassins?\b|\bloafers?\b|\bderbies\b|\bderbys?\b/, "Chaussures", "Mocassins"],
+  [/\bchaussures?\b|\bshoes?\b/, "Chaussures", null, true],
+  [/\bsacs? a dos\b|\bbackpacks?\b/, "Sacs", "Sacs à dos"],
+  [/\bbandouliere\b|\bcrossbody\b/, "Sacs", "Sacs bandoulière"],
+  [/\bcabas\b|\btote( bags?)?\b|\btotes\b/, "Sacs", "Cabas"],
+  [/\bpochettes?\b|\bclutch(es)?\b/, "Sacs", "Pochettes"],
+  [/\bsacs? a main\b|\bhandbags?\b/, "Sacs", "Sacs à main"],
+  [/\bsacs?\b|\bbags?\b/, "Sacs", null, true],
+  [/\bceintures?\b|\bbelts?\b/, "Accessoires", "Ceintures"],
+  [/\becharpes?\b|\bfoulards?\b|\bscarf\b|\bscarves\b|\bcarres? de soie\b/, "Accessoires", "Écharpes et foulards"],
+  [/\bcolliers?\b|\bbracelets?\b|\bboucles? d ?oreilles?\b|\bbagues?\b|\bbijoux?\b|\bnecklaces?\b|\bearrings?\b|\bjewel(le)?ry\b/, "Accessoires", "Bijoux"],
+  [/\bchapeaux?\b|\bbonnets?\b|\bcasquettes?\b|\bberets?\b|\bhats?\b|\bbeanies?\b/, "Accessoires", "Chapeaux et bonnets"],
+  [/\blunettes?\b|\bsunglasses\b/, "Accessoires", "Lunettes de soleil"],
+];
+
+function devinerCategorie(texte) {
+  const t = normaliser(texte).replace(/[_/>|]+/g, " ").replace(/'/g, " ");
+  let choix = null;
+  for (const [motif, categorie, sous, faible] of MOTS_CATEGORIES) {
+    const m = t.match(motif);
+    if (!m) continue;
+    const rang = (faible ? 100000 : 0) + m.index;
+    if (!choix || rang < choix.rang) choix = { rang, categorie, sous };
+  }
+  if (!choix) return { categorie: null, sous_categorie: null };
+  let sous = choix.sous;
+  if (choix.categorie === "Robes" || choix.categorie === "Jupes") {
+    const nom = choix.categorie === "Robes" ? "Robes" : "Jupes";
+    if (!sous && /\bmidi\b/.test(t)) sous = `${nom} midi`;
+    else if (!sous && /\blongues?\b|\bmaxi\b/.test(t)) sous = `${nom} longues`;
+    else if (!sous && /\bcourtes?\b|\bmini\b/.test(t)) sous = `${nom} courtes`;
+  }
+  if (sous === "Pulls" && /sans manches|sleeveless/.test(t)) sous = "Pulls sans manches";
+  return { categorie: choix.categorie, sous_categorie: sous };
+}
+
+function nettoyerTitre(titre) {
+  if (!titre) return null;
+  const parties = String(titre).split(/\s[|–—-]\s/);
+  return (parties[0].trim().length >= 3 ? parties[0] : titre).trim().slice(0, 200);
+}
+
+function preparerSouhait(lu, url) {
+  const base = devinerDepuisLien(url);
+  const titre = nettoyerTitre(lu.titre) ?? base.titre;
+  const marque = marqueCanonique(lu.marque) ?? base.marque ?? MARQUES.find((m) => normaliser(m) === normaliser(lu.site)) ?? null;
+  const chemin = (() => { try { return new URL(url).pathname.replace(/[-_/]+/g, " "); } catch { return ""; } })();
+  return {
+    titre, marque, url: lu.url ?? url, image: lu.image ?? null, site: lu.site ?? base.site,
+    prix: lu.prix != null && (!lu.devise || lu.devise.toUpperCase() === "EUR") ? lu.prix : null,
+    ...devinerCategorie([lu.categorie, titre, chemin].filter(Boolean).join(" ")),
+  };
 }
 
 // ----- Réglages
@@ -518,7 +736,7 @@ function etatSous(categorie, valeur) {
   };
 }
 
-function feuilleOperation(op) {
+function feuilleOperation(op, options = {}) {
   const nouveau = !op.id;
   const type = op.type ?? "achat";
   const marque = marqueCanonique(op.marque);
@@ -529,7 +747,7 @@ function feuilleOperation(op) {
     op.article ? `Article : ${op.article}` : ""].filter(Boolean);
 
   ouvrirFeuille(nouveau ? "Nouvelle opération" : "Modifier l’opération", `
-    <form id="form-op" data-id="${esc(op.id ?? "")}" novalidate>
+    <form id="form-op" data-id="${esc(op.id ?? "")}" data-souhait="${esc(options.souhait ?? "")}" novalidate>
       <div class="segment segment-type" role="radiogroup" aria-label="Type d’opération">
         <label><input type="radio" name="type" value="achat" ${type === "achat" ? "checked" : ""}><span>Achat</span></label>
         <label><input type="radio" name="type" value="vente" ${type === "vente" ? "checked" : ""}><span>Vente</span></label>
@@ -865,11 +1083,42 @@ function changerVue(vue) {
 
 const actions = {
   vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue); },
-  mois: (el) => {
-    const suivant = decalerMois(etat.mois, Number(el.dataset.n));
-    if (suivant > moisCourant()) return;
-    etat.mois = suivant;
-    rendre();
+  mois: (el) => changerMois(Number(el.dataset.n)),
+  "toutes-marques": () => { etat.toutesMarques = !etat.toutesMarques; rendre(); },
+  "voir-achetes": () => { etat.voirAchetes = !etat.voirAchetes; rendre(); },
+  "souhait-manuel": () => feuilleSouhait({}),
+  souhait: (el) => {
+    const w = etat.wishlist.find((x) => x.id === el.dataset.id);
+    if (w) feuilleSouhait(w);
+  },
+  "coller-lien": async () => {
+    const champ = document.querySelector('#form-lien [name="url"]');
+    try {
+      const lien = extraireLien(await navigator.clipboard.readText());
+      if (!lien) return toast("Le presse-papiers ne contient pas de lien.");
+      champ.value = lien;
+    } catch {
+      champ.focus();
+      toast("Fais un appui long dans le champ, puis « Coller ».");
+    }
+  },
+  "souhait-achete": (el) => {
+    const w = etat.wishlist.find((x) => x.id === el.dataset.id);
+    if (!w) return;
+    feuilleOperation({ type: "achat", montant: w.prix, marque: w.marque, categorie: w.categorie, sous_categorie: w.sous_categorie, notes: w.titre, date: aujourdhui() }, { souhait: w.id });
+  },
+  "souhait-supprimer": async (el) => {
+    if (el.dataset.confirme !== "1") {
+      el.dataset.confirme = "1";
+      el.textContent = "Confirmer le retrait";
+      return;
+    }
+    try {
+      await api.supprimerSouhait(el.dataset.id);
+      fermerFeuille();
+      toast("Article retiré de la wishlist");
+      await recharger();
+    } catch (e) { toast(traduire(e).message); }
   },
   periode: (el) => {
     etat.periode = el.dataset.periode;
@@ -955,10 +1204,10 @@ feuille.addEventListener("change", (e) => {
     document.getElementById("apercu-import").innerHTML = apercuImport();
     return;
   }
-  const form = e.target.closest("#form-op");
+  const form = e.target.closest("#form-op, #form-souhait");
   if (!form) return;
   const champ = e.target.name;
-  if (champ === "type" && !form.dataset.id) {
+  if (champ === "type" && form.id === "form-op" && !form.dataset.id) {
     form.querySelector('button[type="submit"]').textContent = e.target.value === "vente" ? "Ajouter la vente" : "Ajouter l’achat";
   }
   if (champ === "marque") {
@@ -1002,6 +1251,13 @@ async function soumettre(e) {
   const d = new FormData(form);
   const bouton = form.querySelector('button[type="submit"]');
   const erreur = (id, msg) => { const p = document.getElementById(id); if (p) p.textContent = msg; };
+  const texte = (k) => String(d.get(k) ?? "").trim() || null;
+  const lireMarque = () => {
+    const choix = texte("marque");
+    const m = choix === "__autre" ? marqueCanonique(texte("marque_autre")) : choix;
+    if (choix === "__autre" && !m) throw new Error("Écris le nom de la marque, ou choisis-en une dans la liste.");
+    return m;
+  };
   if (bouton) bouton.disabled = true;
   try {
     switch (form.id) {
@@ -1033,10 +1289,7 @@ async function soumettre(e) {
         if (!(montant >= 0)) throw new Error("Indique un montant, par exemple 18,50.");
         const date = String(d.get("date"));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Indique une date.");
-        const texte = (k) => String(d.get(k) ?? "").trim() || null;
-        const choixMarque = texte("marque");
-        const marque = choixMarque === "__autre" ? marqueCanonique(texte("marque_autre")) : choixMarque;
-        if (choixMarque === "__autre" && !marque) throw new Error("Écris le nom de la marque, ou choisis-en une dans la liste.");
+        const marque = lireMarque();
         const categorie = texte("categorie");
         const op = {
           type: d.get("type"), montant, date, marque, categorie,
@@ -1048,10 +1301,48 @@ async function soumettre(e) {
           op.statut = "valide";
         }
         await api.enregistrerOperation(op);
+        if (form.dataset.souhait) await api.enregistrerSouhait({ id: form.dataset.souhait, achete: true });
         fermerFeuille();
         toast(form.dataset.id ? "Opération enregistrée" : op.type === "vente" ? "Vente ajoutée" : "Achat ajouté");
         if (!form.dataset.id && etat.periode === "mois" && date.slice(0, 7) <= moisCourant()) etat.mois = date.slice(0, 7);
         await recharger();
+        return;
+      }
+      case "form-souhait": {
+        const titre = texte("titre");
+        if (!titre) throw new Error("Donne un titre à l’article.");
+        const brutPrix = texte("prix");
+        const prixSouhait = brutPrix ? lireMontant(brutPrix) : null;
+        if (brutPrix && !(prixSouhait >= 0)) throw new Error("Prix invalide, par exemple 49,90.");
+        const url = texte("url");
+        if (url && !/^https?:\/\/\S+$/i.test(url)) throw new Error("Le lien doit commencer par https://");
+        const categorie = texte("categorie");
+        const w = {
+          titre, prix: prixSouhait, marque: lireMarque(), categorie,
+          sous_categorie: categorie ? texte("sous_categorie") : null,
+          url, notes: texte("notes"), image: form.dataset.image || null, site: form.dataset.site || null,
+        };
+        if (form.dataset.id) w.id = form.dataset.id;
+        await api.enregistrerSouhait(w);
+        fermerFeuille();
+        toast(form.dataset.id ? "Article enregistré" : "Ajouté à la wishlist");
+        await recharger();
+        return;
+      }
+      case "form-lien": {
+        const url = extraireLien(d.get("url"));
+        if (!url) throw new Error("Colle un lien complet, qui commence par https://");
+        bouton.textContent = "Lecture de la page…";
+        let lu = null;
+        try { lu = await api.apercuLien(url); } catch (err) { lu = { ok: false, erreur: traduire(err).message }; }
+        bouton.textContent = "Récupérer l’article";
+        const souhait = preparerSouhait(lu?.ok ? lu : {}, url);
+        const infos = [];
+        if (!lu?.ok) infos.push(`${lu?.erreur ?? "Lecture impossible."} Complète les informations à la main.`);
+        else if (lu.devise && lu.devise.toUpperCase() !== "EUR") infos.push(`Prix affiché en ${lu.devise} : indique-le en euros.`);
+        form.reset();
+        erreur("lien-erreur", "");
+        feuilleSouhait(souhait, infos.join(" "));
         return;
       }
       case "form-budget": {
@@ -1088,7 +1379,7 @@ async function soumettre(e) {
     }
   } catch (err) {
     const msg = traduire(err).message;
-    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import-fichier": "import-erreur" }[form.id];
+    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import-fichier": "import-erreur", "form-souhait": "souhait-erreur", "form-lien": "lien-erreur" }[form.id];
     if (cible) erreur(cible, msg); else toast(msg);
   } finally {
     if (bouton && document.body.contains(bouton)) bouton.disabled = false;
@@ -1096,6 +1387,28 @@ async function soumettre(e) {
 }
 app.addEventListener("submit", soumettre);
 feuille.addEventListener("submit", soumettre);
+
+// Accueil en mode Mois : glisser vers la gauche ou la droite change de mois
+function changerMois(n) {
+  const suivant = decalerMois(etat.mois, n);
+  if (suivant > moisCourant()) return;
+  etat.mois = suivant;
+  etat.glissement = n > 0 ? "suivant" : "precedent";
+  rendre();
+}
+let toucher = null;
+app.addEventListener("touchstart", (e) => {
+  toucher = etat.session && etat.vue === "accueil" && etat.periode === "mois" && e.touches.length === 1
+    ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+}, { passive: true });
+app.addEventListener("touchend", (e) => {
+  if (!toucher) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - toucher.x, dy = t.clientY - toucher.y, duree = Date.now() - toucher.t;
+  toucher = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || duree > 900) return;
+  changerMois(dx < 0 ? 1 : -1);
+}, { passive: true });
 
 // ---------------------------------------------------------------- Démarrage
 
