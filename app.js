@@ -554,8 +554,8 @@ function vueWishlist() {
       <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.${etat.params?.releve_le
         ? ` Prix et stock relevés par ton iPhone ${quand(etat.params.releve_le)}.` : ""}</p>
       ${etat.params?.releve_le ? "" : `<button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="raccourci">Suivre le prix et le stock chaque jour</button>`}`
-      : `<div class="vide"><strong>Ta wishlist est vide</strong>Sur la page d’un article, touche le favori « → Wishlist » dans Safari, ou ajoute-le à la main avec le bouton +.
-        <button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="favori">Installer le favori Safari</button></div>`}
+      : `<div class="vide"><strong>Ta wishlist est vide</strong>Partage un article depuis l’app d’une marque avec « Ajouter à ma wishlist », ou ajoute-le à la main avec le bouton +.
+        <button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="partage">Installer le partage depuis les apps</button></div>`}
     ${achetes.length ? `<button class="btn-lien" data-action="voir-achetes">${etat.voirAchetes ? "Masquer" : "Voir"} ${pluriel(achetes.length, "article acheté", "articles achetés")}</button>
       ${etat.voirAchetes ? `<div class="liste achetes">${achetes.map((w) => ligneSouhait(w)).join("")}</div>` : ""}` : ""}`;
 }
@@ -707,6 +707,30 @@ function vueReglages() {
       <div class="rangee"><button class="btn btn-petit btn-principal" type="submit">Enregistrer le budget</button></div>
     </form>
     <p class="note">Tu peux aussi fixer un budget différent pour un mois précis depuis l’accueil.</p>
+  </section>
+
+  <section class="carte" id="partage">
+    <h3>Ajouter depuis l’app d’une marque</h3>
+    <p>Dans l’app Mango, Sézane ou une autre, touche Partager sur un article puis « Ajouter à ma wishlist ». L’article arrive dans ta wishlist avec son prix et sa photo, sans ouvrir Safari ni cette app.</p>
+    <h4>Créer le raccourci (une seule fois)</h4>
+    <p class="note">Pour ajouter une action, touche la barre « Rechercher des actions » en bas de l’écran, tape son nom puis touche-la.</p>
+    <ol class="etapes">
+      <li>Touche « Copier l’adresse de partage » ci-dessous.</li>
+      <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Ajouter à ma wishlist ».</li>
+      <li>Touche ⓘ en bas de l’écran et active « Afficher dans la feuille de partage ».</li>
+      <li>Ajoute « Obtenir le contenu de l’URL ». Touche « URL » et choisis « Entrée du raccourci ».</li>
+      <li>Ajoute de nouveau « Obtenir le contenu de l’URL » et colle l’adresse copiée à la place de « URL ». Touche la flèche › : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Entrée du raccourci », puis corps de la requête « Fichier » avec « Contenu de l’URL ».</li>
+      <li>Ajoute « Afficher la notification » et remplace son texte par « Contenu de l’URL ».</li>
+    </ol>
+    <h4>L’utiliser</h4>
+    <ol class="etapes">
+      <li>Dans l’app d’une marque, touche Partager sur un article, puis « Ajouter à ma wishlist » en bas de la liste. Une notification confirme l’ajout et le prix.</li>
+      <li>Pour l’avoir en haut de la liste : touche « Modifier les actions » tout en bas, puis + à côté de « Ajouter à ma wishlist ».</li>
+    </ol>
+    <div class="rangee">
+      <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? `${CONFIG.url}/functions/v1/wishlist-ajout?t=${p.jeton_reception}` : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier l’adresse de partage</button>
+    </div>
+    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Si un site ne laisse pas lire sa page, l’article est quand même ajouté avec son lien et sa marque : tu pourras compléter le prix dans l’app.</p>
   </section>
 
   <section class="carte" id="raccourci">
@@ -1203,12 +1227,12 @@ const actions = {
   regenerer: async (el) => {
     if (el.dataset.confirme !== "1") {
       el.dataset.confirme = "1";
-      el.textContent = "Confirmer : l’ancien favori et le raccourci cesseront de marcher";
+      el.textContent = "Confirmer : l’ancien favori et les raccourcis cesseront de marcher";
       return;
     }
     try {
       await api.regenererJeton();
-      toast("Nouvelle clé créée : recopie le favori et l’adresse du raccourci");
+      toast("Nouvelle clé créée : recopie le favori et les adresses des raccourcis");
       await recharger();
     } catch (e) { toast(traduire(e).message); }
   },
