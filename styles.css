@@ -332,3 +332,15 @@ dialog#feuille::backdrop { background: rgba(29, 36, 51, .42); }
   border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16); font-size: 15px;
 }
 a.btn { color: var(--encre); }
+
+/* Astuce favori Safari (Wishlist) */
+.astuce {
+  display: flex; gap: 12px; align-items: flex-start; width: 100%; margin-bottom: 12px; text-align: left;
+  border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16); border-radius: var(--r);
+  padding: 12px 14px; font-size: 14px; color: var(--encre-2);
+}
+.astuce strong { display: block; color: var(--encre); font-size: 15px; }
+.badge-coeur { background: var(--surface); color: var(--encre); width: 28px; height: 28px; }
+.badge-coeur svg { width: 16px; height: 16px; }
+.lien-astuce { display: block; margin-top: 4px; color: var(--encre); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.carte { scroll-margin-top: 12px; }

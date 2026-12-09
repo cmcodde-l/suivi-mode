@@ -126,7 +126,8 @@ function apiSupabase() {
       for (let i = 0; i < liste.length; i += 500) ok(await sb.from("operations").insert(liste.slice(i, i + 500)));
     },
     async supprimerOperation(id) { ok(await sb.from("operations").delete().eq("id", id)); },
-    async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites").maybeSingle()); },
+    async parametres() { return ok(await sb.from("parametres").select("budget_defaut, ventes_deduites, jeton_reception").maybeSingle()); },
+    async regenererJeton() { return ok(await sb.rpc("regenerer_jeton")); },
     async majParametres(champs) { ok(await sb.from("parametres").update(champs).eq("user_id", uid)); },
     async budgets() { return ok(await sb.from("budgets").select("*")); },
     async wishlist() { return ok(await sb.from("wishlist").select("*").order("created_at", { ascending: false })); },
@@ -482,6 +483,10 @@ function vueWishlist() {
   const achetes = etat.wishlist.filter((w) => w.achete);
   const total = somme(aAcheter, (w) => w.prix);
   return `<header class="entete"><h1>Wishlist</h1></header>
+    <button class="astuce" data-action="vue" data-vue="reglages" data-ancre="favori">
+      <span class="badge badge-coeur">${ICONES.wishlist}</span>
+      <span><strong>Depuis Safari</strong>Sur la page d’un article, touche le favori « → Wishlist » : l’article arrive ici tout seul.<span class="lien-astuce">Installer le favori</span></span>
+    </button>
     <form id="form-lien" class="carte" novalidate>
       <h3>Ajouter depuis un lien</h3>
       <p class="discret">Colle le lien d’un article : l’app lit son titre, sa marque et son prix, et devine sa catégorie.</p>
@@ -670,6 +675,35 @@ function preparerSouhait(lu, url) {
   };
 }
 
+// Favori Safari « → Wishlist » : lit la page de l'article dans Safari (titre, prix, photo
+// affichés) et l'envoie directement dans la wishlist, sans ouvrir l'app.
+function codeFavoriWishlist(jeton) {
+  const src = String.raw`(async()=>{
+const T="__T__",U="__U__";
+const q=s=>document.querySelector(s);
+const m=n=>{const e=q('meta[property="'+n+'"],meta[name="'+n+'"],meta[itemprop="'+n+'"]');return e?e.getAttribute("content"):null;};
+let p=null,fil=null;
+const parcourir=(j,f)=>{if(!j||typeof j!=="object")return;if(Array.isArray(j)){j.forEach(x=>parcourir(x,f));return;}f(j);if(j["@graph"])parcourir(j["@graph"],f);if(j.mainEntity)parcourir(j.mainEntity,f);};
+const est=(n,t)=>[].concat(n["@type"]||[]).some(x=>String(x).toLowerCase()===t);
+document.querySelectorAll('script[type="application/ld+json"]').forEach(s=>{try{parcourir(JSON.parse(s.textContent),n=>{if(!p&&(est(n,"product")||est(n,"productgroup")))p=n;if(!fil&&est(n,"breadcrumblist")&&Array.isArray(n.itemListElement))fil=n.itemListElement.map(e=>(e&&e.item&&e.item.name)||(e&&e.name)).filter(Boolean).join(" > ");});}catch(e){}});
+const nom=v=>!v?null:typeof v==="string"?v:Array.isArray(v)?nom(v[0]):(v.name||null);
+const img=v=>!v?null:typeof v==="string"?v:Array.isArray(v)?img(v[0]):(v.url||v.contentUrl||null);
+const o=p?[].concat(p.offers||(Array.isArray(p.hasVariant)&&p.hasVariant[0]&&p.hasVariant[0].offers)||[])[0]:null;
+let prix=o?(o.price||o.lowPrice||(o.priceSpecification&&o.priceSpecification.price)):null;
+prix=prix||m("product:price:amount")||m("og:price:amount")||m("price");
+if(!prix){const e=q('[itemprop="price"]');if(e)prix=e.getAttribute("content")||e.textContent;}
+if(!prix){for(const e of document.querySelectorAll('[class*="price" i],[data-testid*="price" i],[id*="price" i]')){const t=(e.textContent||"").match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\s?€/);if(t){prix=t[0];break;}}}
+const h1=q("h1");
+const d={url:location.href.split("#")[0],titre:(p&&p.name)||m("og:title")||(h1&&h1.textContent.trim())||document.title,marque:nom(p&&p.brand)||m("product:brand")||m("og:brand"),prix:prix==null?null:String(prix),devise:(o&&o.priceCurrency)||m("product:price:currency")||m("og:price:currency"),image:img(p&&p.image)||m("og:image"),categorie:(p&&typeof p.category==="string"&&p.category)||fil,site:m("og:site_name")||location.hostname};
+if(d.image){try{d.image=new URL(d.image,location.href).href;}catch(e){d.image=null;}}
+const bulle=t=>{const b=document.createElement("div");b.textContent=t;b.style.cssText="position:fixed;left:12px;right:12px;bottom:24px;z-index:2147483647;background:#1D2433;color:#fff;padding:14px 16px;border-radius:14px;font:600 15px/1.35 -apple-system,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35);text-align:center";(document.body||document.documentElement).appendChild(b);setTimeout(()=>b.remove(),4000);};
+try{const r=await fetch(U,{method:"POST",headers:{"content-type":"application/json","x-ingest-token":T},body:JSON.stringify(d)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.erreur||("HTTP "+r.status));bulle((j.doublon?"Déjà dans ta wishlist, mis à jour : ":"Ajouté à ta wishlist : ")+j.titre+(j.prix!=null?", "+String(j.prix).replace(".",",")+" €":""));}
+catch(e){if(e&&/^Clé/.test(e.message||"")){alert("Suivi mode : "+e.message);return;}const s=btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");location.href=U+"?t="+T+"&d="+s;}
+})();`;
+  const code = src.replace("__T__", jeton).replace("__U__", `${CONFIG.url}/functions/v1/wishlist-ajout`).replace(/\n/g, "");
+  return "javascript:" + encodeURIComponent(code);
+}
+
 // ----- Réglages
 
 function vueReglages() {
@@ -690,6 +724,22 @@ function vueReglages() {
       <div class="rangee"><button class="btn btn-petit btn-principal" type="submit">Enregistrer le budget</button></div>
     </form>
     <p class="note">Tu peux aussi fixer un budget différent pour un mois précis depuis l’accueil.</p>
+  </section>
+
+  <section class="carte" id="favori">
+    <h3>Favori Safari « → Wishlist »</h3>
+    <p>Sur la page d’un article dans Safari, ce favori l’ajoute directement à ta wishlist : titre, prix, photo, marque et catégorie. Rien à faire dans l’app. Il marche aussi sur les sites qui bloquent la lecture des liens, comme Sézane.</p>
+    <ol class="etapes">
+      <li>Touche « Copier le code du favori ».</li>
+      <li>Dans Safari, ajoute n’importe quelle page à tes signets (Partager, « Ajouter un signet ») et nomme-le « → Wishlist ».</li>
+      <li>Ouvre tes signets, touche « Modifier », choisis ce signet et remplace son adresse par le code copié.</li>
+      <li>Sur la page d’un article, ouvre tes signets et touche « → Wishlist ». Une bulle confirme l’ajout.</li>
+    </ol>
+    <div class="rangee">
+      <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? codeFavoriWishlist(p.jeton_reception) : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier le code du favori</button>
+      <button class="btn btn-petit" data-action="regenerer">Changer la clé</button>
+    </div>
+    <p class="note">Le code contient une clé personnelle. Si tu l’as partagé par erreur, change la clé puis recopie le favori.</p>
   </section>
 
   <section class="carte">
@@ -1089,14 +1139,43 @@ function toast(message) {
   toast.minuteur = setTimeout(() => t.classList.remove("visible"), 3200);
 }
 
-function changerVue(vue) {
+function changerVue(vue, ancre) {
   etat.vue = vue;
   etat.vueChangee = true;
   rendre();
+  if (ancre) document.getElementById(ancre)?.scrollIntoView({ block: "start" });
+}
+
+async function copier(texte) {
+  try {
+    await navigator.clipboard.writeText(texte);
+    toast("Copié");
+  } catch {
+    const zone = document.createElement("textarea");
+    zone.value = texte;
+    document.body.appendChild(zone);
+    zone.select();
+    const ok = document.execCommand("copy");
+    zone.remove();
+    toast(ok ? "Copié" : "Copie impossible : réessaie.");
+  }
 }
 
 const actions = {
-  vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue); },
+  vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue, el.dataset.ancre); },
+  copier: (el) => copier(el.dataset.texte),
+  regenerer: async (el) => {
+    if (el.dataset.confirme !== "1") {
+      el.dataset.confirme = "1";
+      el.textContent = "Confirmer : l’ancien favori cessera de marcher";
+      return;
+    }
+    try {
+      await api.regenererJeton();
+      toast("Nouvelle clé créée : recopie le code du favori dans Safari");
+      await recharger();
+    } catch (e) { toast(traduire(e).message); }
+  },
   mois: (el) => changerMois(Number(el.dataset.n)),
   "toutes-marques": () => { etat.toutesMarques = !etat.toutesMarques; rendre(); },
   "voir-achetes": () => { etat.voirAchetes = !etat.voirAchetes; rendre(); },
