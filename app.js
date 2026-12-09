@@ -716,7 +716,14 @@ function vueReglages() {
       <li>Touche « Copier l’adresse de partage » ci-dessous.</li>
       <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Ajouter à ma wishlist ».</li>
       <li>Touche ⓘ en bas de l’écran et active « Afficher dans la feuille de partage ».</li>
-      <li>Ajoute « Obtenir le contenu de l’URL » et colle l’adresse copiée à la place de « URL ». Touche la flèche › : méthode « POST », corps de la requête « JSON », puis « Ajouter un nouveau champ » → « Texte » avec la clé <code>partage</code> et la valeur « Entrée du raccourci ».</li>
+      <li>Ajoute « Obtenir l’article avec Safari Reader ». Elle lit la page avec Safari, sur ton iPhone.</li>
+      <li>Ajoute « Obtenir le contenu de l’URL » et colle l’adresse copiée à la place de « URL ». Touche la flèche › : méthode « POST », corps de la requête « JSON », puis ajoute quatre champs « Texte » :
+        <ul>
+          <li><code>partage</code> : « Entrée du raccourci » ;</li>
+          <li><code>titre</code> : « Article », puis touche-le de nouveau et choisis « Titre » ;</li>
+          <li><code>image</code> : « Article », puis l’URL de l’image principale ;</li>
+          <li><code>texte</code> : « Article », puis « Corps ».</li>
+        </ul></li>
       <li>Ajoute « Afficher la notification » et remplace son texte par « Contenu de l’URL ».</li>
     </ol>
     <h4>L’utiliser</h4>
@@ -727,7 +734,7 @@ function vueReglages() {
     <div class="rangee">
       <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? `${CONFIG.url}/functions/v1/wishlist-ajout?t=${p.jeton_reception}` : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier l’adresse de partage</button>
     </div>
-    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Le prix et la photo arrivent quand le site laisse lire sa page. Sinon, l’article est ajouté avec son nom, sa marque et son lien : complète le prix dans l’app, ou touche le favori « → Wishlist » sur sa page dans Safari.</p>
+    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Si la lecture de la page échoue, l’article est quand même ajouté avec son nom, sa marque et son lien : complète le prix dans l’app, ou touche le favori « → Wishlist » sur sa page dans Safari.</p>
   </section>
 
   <section class="carte" id="favori">
