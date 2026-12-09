@@ -1117,7 +1117,12 @@ async function demarrer() {
     return;
   }
   if ("serviceWorker" in navigator && location.protocol === "https:") {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    // Nouvelle version publiée : le service worker se met à jour et la page se recharge toute seule
+    const avaitControleur = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => {});
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (avaitControleur && !feuille.open) location.reload();
+    });
   }
   api.surAuth?.((evt, s) => {
     if (evt === "SIGNED_OUT") {
@@ -1135,7 +1140,9 @@ async function demarrer() {
   }
   rendre();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && etat.session && !feuille.open) recharger();
+    if (document.visibilityState !== "visible") return;
+    navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+    if (etat.session && !feuille.open) recharger();
   });
 }
 
