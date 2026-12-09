@@ -137,8 +137,9 @@ function apiSupabase() {
       return ok(await sb.from("wishlist").insert(champs).select().single());
     },
     async supprimerSouhait(id) { ok(await sb.from("wishlist").delete().eq("id", id)); },
-    async apercuLien(url) {
-      const { data, error } = await sb.functions.invoke("wishlist-apercu", { body: { url } });
+    // Relit le prix et le stock des articles de la wishlist (sites qui le permettent)
+    async verifierWishlist() {
+      const { data, error } = await sb.functions.invoke("wishlist-verif", { body: {} });
       if (error) throw traduire(error);
       return data;
     },
@@ -168,6 +169,8 @@ const etat = {
   wishlist: [],
   toutesMarques: false,
   voirAchetes: false,
+  derniereVerif: 0,
+  soldeAffiche: null,
   glissement: null,
   import: null,
 };
@@ -194,7 +197,11 @@ function bilanOps(liste) {
   const comptees = liste.filter(compte);
   const ventes = somme(comptees.filter((o) => o.type === "vente"), (o) => o.montant);
   const achats = somme(comptees.filter((o) => o.type === "achat"), (o) => o.montant);
-  return { ventes, achats, solde: ventes - achats, offerts: liste.length - comptees.length };
+  return {
+    ventes, achats, solde: ventes - achats, offerts: liste.length - comptees.length,
+    nbVentes: comptees.filter((o) => o.type === "vente").length,
+    nbAchats: comptees.filter((o) => o.type === "achat").length,
+  };
 }
 const bilan = (m) => bilanOps(opsDuMois(m));
 function budgetDuMois(m) {
@@ -233,6 +240,7 @@ function rendre() {
   app.innerHTML = etat.session ? coque() : ecranConnexion();
   if (etat.session) window.scrollTo(0, etat.vueChangee ? 0 : y);
   etat.vueChangee = false;
+  if (etat.session && etat.vue === "accueil") animerSolde();
 }
 
 function coque() {
@@ -286,15 +294,7 @@ function vueAccueil() {
       </div>
     </header>
 
-    <section class="carte-solde" aria-label="${esc(t.libelle)}">
-      <span class="cs-libelle">${esc(t.libelle)}</span>
-      <span class="cs-montant ${classeSigne(b.solde)}">${prixSigne(b.solde)}</span>
-      <div class="cs-detail">
-        <div><span class="cs-lib">Ventes</span><span class="cs-val">${prix(b.ventes)}</span></div>
-        <div><span class="cs-lib">Achats</span><span class="cs-val">${prix(b.achats)}</span></div>
-        ${b.offerts ? `<div><span class="cs-lib">Offerts</span><span class="cs-val">${b.offerts}</span></div>` : ""}
-      </div>
-    </section>
+    ${carteSolde(b, t)}
 
     ${blocBudget(b)}
 
@@ -312,6 +312,63 @@ function vueAccueil() {
       <div class="bloc-tete"><h2>Dernières opérations</h2>${ops.length > 5 ? `<button class="btn-lien" data-action="vue" data-vue="operations">Tout voir</button>` : ""}</div>
       <div class="liste">${ops.slice(0, 5).map((o) => ligneOperation(o)).join("")}</div>
     </section>` : ""}`;
+}
+
+// Solde : gros chiffre, part des ventes et des achats, nombre d'articles
+function montantSolde(v) {
+  const [entier, cents] = euros.format(Math.abs(v)).replace(/\s?€/, "").split(",");
+  return `<span class="cs-signe">${v > 0 ? "+" : v < 0 ? "−" : ""}</span>${entier}<span class="cs-cents">,${cents ?? "00"}\u00a0€</span>`;
+}
+
+function phraseSolde(b) {
+  if (!b.ventes && !b.achats) return b.offerts ? "Que des cadeaux sur cette période." : "Rien d’acheté ni de vendu sur cette période.";
+  if (!b.achats) return "Que des ventes : tout est bénéfice.";
+  if (!b.ventes) return "Pas encore de vente pour compenser tes achats.";
+  if (b.ventes >= b.achats) return "Tes ventes ont couvert tous tes achats.";
+  return `Tes ventes couvrent ${Math.round((b.ventes / b.achats) * 100)} % de tes achats.`;
+}
+
+function carteSolde(b, t) {
+  const humeur = b.solde > 0 ? "positif" : b.solde < 0 ? "negatif" : "nul";
+  const article = (n) => pluriel(n, "article", "articles");
+  const vide = !b.ventes && !b.achats;
+  return `<section class="carte-solde ${humeur}" aria-label="${esc(t.libelle)}">
+      <span class="cs-libelle">${esc(t.libelle)}</span>
+      <p class="cs-montant" data-solde="${b.solde}" aria-label="${prixSigne(b.solde)}">${montantSolde(b.solde)}</p>
+      <p class="cs-phrase">${esc(phraseSolde(b))}</p>
+      <div class="cs-barre ${vide ? "vide" : ""}" role="img" aria-label="Ventes ${prixRond(b.ventes)}, achats ${prixRond(b.achats)}">
+        ${vide ? "" : `<span class="cs-seg vente" style="flex-grow:${b.ventes}"></span><span class="cs-seg achat" style="flex-grow:${b.achats}"></span>`}
+      </div>
+      <div class="cs-cols">
+        <div class="cs-col vente"><span class="cs-lib">Ventes</span><strong>${prixRond(b.ventes)}</strong><span class="cs-nb">${article(b.nbVentes)}</span></div>
+        <div class="cs-col achat"><span class="cs-lib">Achats</span><strong>${prixRond(b.achats)}</strong><span class="cs-nb">${article(b.nbAchats)}</span></div>
+      </div>
+      ${b.offerts ? `<p class="cs-offerts">${badgeOffert}${pluriel(b.offerts, "article offert", "articles offerts")}, hors solde</p>` : ""}
+    </section>`;
+}
+
+// Le solde défile jusqu'à sa nouvelle valeur quand il change (mois, période, opération)
+function animerSolde() {
+  const el = app.querySelector(".cs-montant");
+  if (!el) return;
+  const cible = Number(el.dataset.solde);
+  const cle = `${etat.periode}|${etat.mois}|${cible}`;
+  const avant = etat.soldeAffiche;
+  etat.soldeAffiche = { cle, valeur: cible };
+  if (avant?.cle === cle) return;
+  el.closest(".carte-solde").classList.add("anime");
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const depart = avant ? avant.valeur : 0;
+  if (depart === cible) return;
+  const t0 = performance.now(), duree = 650;
+  const pas = (t) => {
+    if (!el.isConnected) return;
+    const k = Math.min(1, Math.max(0, (t - t0) / duree));
+    const v = depart + (cible - depart) * (1 - Math.pow(1 - k, 3));
+    el.innerHTML = montantSolde(k < 1 ? Math.round(v * 100) / 100 : cible);
+    if (k < 1) requestAnimationFrame(pas);
+  };
+  requestAnimationFrame(pas);
 }
 
 function blocBudget(b) {
@@ -482,40 +539,43 @@ function vueWishlist() {
   const aAcheter = etat.wishlist.filter((w) => !w.achete);
   const achetes = etat.wishlist.filter((w) => w.achete);
   const total = somme(aAcheter, (w) => w.prix);
-  return `<header class="entete"><h1>Wishlist</h1></header>
-    <button class="astuce" data-action="vue" data-vue="reglages" data-ancre="favori">
-      <span class="badge badge-coeur">${ICONES.wishlist}</span>
-      <span><strong>Depuis Safari</strong>Sur la page d’un article, touche le favori « → Wishlist » : l’article arrive ici tout seul.<span class="lien-astuce">Installer le favori</span></span>
-    </button>
-    <form id="form-lien" class="carte" novalidate>
-      <h3>Ajouter depuis un lien</h3>
-      <p class="discret">Colle le lien d’un article : l’app lit son titre, sa marque et son prix, et devine sa catégorie.</p>
-      <div class="saisie-lien">
-        <input name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://…" aria-label="Lien de l’article">
-        <button class="btn btn-petit" type="button" data-action="coller-lien">Coller</button>
-      </div>
-      <p class="erreur" id="lien-erreur" role="alert"></p>
-      <div class="rangee rangee-serree">
-        <button class="btn btn-petit btn-principal" type="submit">Récupérer l’article</button>
-        <button class="btn btn-petit" type="button" data-action="souhait-manuel">Ajouter à la main</button>
-      </div>
-    </form>
-
-    <div class="bloc-tete bloc"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prix(total)}</span>` : ""}</div>
-    ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>`
-      : `<div class="vide"><strong>Ta wishlist est vide</strong>Colle le lien d’un article repéré en ligne, ou ajoute-le à la main.</div>`}
+  return `<header class="entete"><h1>Wishlist</h1>
+      <button class="btn-plus" type="button" data-action="souhait-manuel" aria-label="Ajouter un article à la main">${ICONES.ajout}</button></header>
+    <div class="bloc-tete"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prixRond(total)}</span>` : ""}</div>
+    ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>
+      <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.</p>`
+      : `<div class="vide"><strong>Ta wishlist est vide</strong>Sur la page d’un article, touche le favori « → Wishlist » dans Safari, ou ajoute-le à la main avec le bouton +.
+        <button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="favori">Installer le favori Safari</button></div>`}
     ${achetes.length ? `<button class="btn-lien" data-action="voir-achetes">${etat.voirAchetes ? "Masquer" : "Voir"} ${pluriel(achetes.length, "article acheté", "articles achetés")}</button>
       ${etat.voirAchetes ? `<div class="liste achetes">${achetes.map((w) => ligneSouhait(w)).join("")}</div>` : ""}` : ""}`;
+}
+
+// Évolution du prix depuis l'ajout : null si inconnue ou inchangée
+function evolutionPrix(w) {
+  if (w.prix == null || w.prix_initial == null) return null;
+  const ecart = Math.round((Number(w.prix) - Number(w.prix_initial)) * 100) / 100;
+  return ecart ? { ecart, sens: ecart < 0 ? "baisse" : "hausse" } : null;
 }
 
 function ligneSouhait(w) {
   const meta = [w.marque, w.sous_categorie || w.categorie].filter(Boolean).join(", ") || w.site || "";
   const vignette = w.image
-    ? `<img class="vignette" src="${esc(w.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    ? `<img class="vignette" src="${esc(w.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false">`
     : `<span class="vignette vignette-vide">${ICONES.wishlist}</span>`;
-  return `<button class="ligne ligne-souhait" type="button" data-action="souhait" data-id="${esc(w.id)}">${vignette}
-    <span class="ligne-txt"><span class="ligne-titre">${esc(w.titre)}</span><span class="ligne-meta">${esc(meta)}</span></span>
-    <span class="ligne-droite"><span class="montant">${w.prix != null ? prix(w.prix) : ""}</span></span></button>`;
+  const evo = w.achete ? null : evolutionPrix(w);
+  const stock = w.achete || w.en_stock == null ? ""
+    : `<span class="stock ${w.en_stock ? "en-stock" : "epuise"}">${w.en_stock ? "En stock" : "Épuisé"}</span>`;
+  const prixHtml = w.prix == null ? ""
+    : evo ? `<span class="prix-avant">${prix(w.prix_initial)}</span>
+        <span class="montant prix-${evo.sens}" aria-label="Prix en ${evo.sens} : ${prix(w.prix)}"><span aria-hidden="true">${evo.sens === "baisse" ? "▼" : "▲"}</span> ${prix(w.prix)}</span>`
+    : `<span class="montant">${prix(w.prix)}</span>`;
+  const contenu = `${vignette}
+    <span class="ligne-txt"><span class="ligne-titre">${esc(w.titre)}</span><span class="ligne-meta">${esc(meta)}</span>${stock}</span>
+    <span class="ligne-droite">${prixHtml}</span>`;
+  // Toucher ouvre la page de l'article ; appui long (ou clic droit) ouvre la fiche
+  return w.url && !w.achete
+    ? `<a class="ligne ligne-souhait" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer" data-souhait="${esc(w.id)}">${contenu}</a>`
+    : `<button class="ligne ligne-souhait" type="button" data-action="souhait" data-souhait="${esc(w.id)}" data-id="${esc(w.id)}">${contenu}</button>`;
 }
 
 function feuilleSouhait(w, info = "") {
@@ -527,6 +587,7 @@ function feuilleSouhait(w, info = "") {
     <form id="form-souhait" data-id="${esc(w.id ?? "")}" data-image="${esc(w.image ?? "")}" data-site="${esc(w.site ?? "")}" novalidate>
       ${info ? `<p class="encart">${esc(info)}</p>` : ""}
       ${w.image ? `<img class="souhait-image" src="${esc(w.image)}" alt="" referrerpolicy="no-referrer">` : ""}
+      ${nouveau ? "" : suiviSouhait(w)}
       <div class="groupe"><label class="rangee-champ"><span>Titre</span>
         <input name="titre" autocomplete="off" placeholder="Robe midi en lin" value="${esc(w.titre ?? "")}"></label></div>
       <label class="carte-montant"><span class="carte-montant-lib">Prix</span>
@@ -553,126 +614,23 @@ function feuilleSouhait(w, info = "") {
     </form>`);
 }
 
-// Lien collé → informations de l'article
-const DOMAINES_MARQUES = {
-  "sezane.com": "Sézane", "mango.com": "Mango", "promod.fr": "Promod", "promod.com": "Promod",
-  "petit-bateau.fr": "Petit Bateau", "petit-bateau.com": "Petit Bateau", "zara.com": "Zara", "hm.com": "H&M",
-  "octobre-editions.com": "Octobre Éditions", "octobre-editions.fr": "Octobre Éditions", "monoprix.fr": "Monoprix",
-};
-
-function extraireLien(texte) {
-  const m = String(texte ?? "").match(/https?:\/\/[^\s<>"']+/i);
-  if (!m) return null;
-  try {
-    return new URL(m[0]).href;
-  } catch {
-    return null;
+function suiviSouhait(w) {
+  const evo = evolutionPrix(w);
+  const lignes = [];
+  if (w.prix_initial != null) {
+    lignes.push(evo
+      ? `Prix à l’ajout : ${prix(w.prix_initial)}, ${evo.sens === "baisse" ? "en baisse" : "en hausse"} de ${prix(Math.abs(evo.ecart))}.`
+      : `Prix à l’ajout : ${prix(w.prix_initial)}, inchangé.`);
   }
-}
-
-// Ce que l'adresse seule apprend : marque (domaine) et titre (dernier segment)
-function devinerDepuisLien(url) {
-  const u = new URL(url);
-  const hote = u.hostname.replace(/^www\d?\./, "");
-  const marque = Object.entries(DOMAINES_MARQUES).find(([d]) => hote === d || hote.endsWith("." + d))?.[1] ?? null;
-  let segments = [];
-  try { segments = u.pathname.split("/").filter(Boolean).map((x) => decodeURIComponent(x)); } catch { /* adresse mal encodée */ }
-  const propre = (x) => String(x ?? "").replace(/\.(html?|php|aspx?)$/i, "").replace(/[-_+]p?\d{5,}.*$/i, "")
-    .replace(/[-_+]+/g, " ").replace(/\b\d{4,}\b/g, "").replace(/\s+/g, " ").trim();
-  const lisible = (x) => x.length >= 4 && /[a-z]{3}/i.test(x);
-  // Adresse du type …/product/<nom>/<couleur> : le nom suit « product », la couleur vient après
-  const i = segments.findIndex((x) => /^(products?|produits?|p|articles?|items?)$/i.test(x));
-  let titre = null;
-  if (i >= 0 && segments[i + 1] && lisible(propre(segments[i + 1]))) {
-    titre = propre(segments[i + 1]);
-    const variante = propre(segments[i + 2]);
-    if (lisible(variante) && variante.split(" ").length <= 3) titre += ` (${variante})`;
-  } else {
-    const dernier = propre(segments[segments.length - 1]);
-    if (lisible(dernier)) titre = dernier;
+  if (w.en_stock != null) lignes.push(w.en_stock ? "En stock lors de la dernière vérification." : "Épuisé lors de la dernière vérification.");
+  if (w.verifie_le) {
+    const d = new Date(w.verifie_le);
+    lignes.push(`Vérifié le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`);
   }
-  if (titre) titre = titre.charAt(0).toUpperCase() + titre.slice(1);
-  return { marque, titre, site: hote };
-}
-
-const MOTS_CATEGORIES = [
-  // [motif sur le texte normalisé, catégorie, sous-catégorie, indice faible]
-  [/\bcombinaisons?\b|\bjumpsuits?\b|\bcombi\b/, "Robes", "Combinaisons"],
-  [/\brobes?\b|\bdress(es)?\b/, "Robes", null],
-  [/\bjupes?\b|\bskirts?\b/, "Jupes", null],
-  [/\bt[- ]?shirts?\b|\btee[- ]?shirts?\b|\btees?\b/, "Hauts", "T-shirts"],
-  [/\bchemises?\b|\bchemisiers?\b|\bblouses?\b|\bshirts?\b/, "Hauts", "Chemises et blouses"],
-  [/\bdebardeurs?\b|\btops?\b|\bcaracos?\b|\bbodys?\b/, "Hauts", "Tops et débardeurs"],
-  [/\bsweaters?\b|\bpulls?\b|\bjumpers?\b|\bpullovers?\b/, "Pulls et gilets", "Pulls"],
-  [/\bsweat[- ]?shirts?\b|\bsweats?\b|\bhoodies?\b/, "Hauts", "Sweats"],
-  [/\bgilets?\b|\bcardigans?\b/, "Pulls et gilets", "Gilets"],
-  [/\bblazers?\b/, "Vestes et manteaux", "Blazers"],
-  [/\btrench[- ]?coats?\b|\btrenchs?\b/, "Vestes et manteaux", "Trenchs"],
-  [/\bdoudounes?\b|\bpuffers?\b/, "Vestes et manteaux", "Doudounes"],
-  [/\bmanteaux?\b|\bcoats?\b|\bcabans?\b|\bparkas?\b/, "Vestes et manteaux", "Manteaux"],
-  [/\bvestes?\b|\bblousons?\b|\bjackets?\b|\bperfectos?\b/, "Vestes et manteaux", "Vestes"],
-  [/\bleggings?\b/, "Pantalons et jeans", "Leggings"],
-  [/\bshorts?\b|\bbermudas?\b/, "Pantalons et jeans", "Shorts"],
-  [/\bpantalons?\b|\btrousers\b|\bpants\b|\bchinos?\b/, "Pantalons et jeans", "Pantalons"],
-  [/\bjeans?\b|\bdenim\b/, "Pantalons et jeans", "Jeans", true],
-  [/\bbaskets?\b|\bsneakers?\b|\btennis\b/, "Chaussures", "Baskets"],
-  [/\bbottines?\b|\bbottes?\b|\bboots?\b/, "Chaussures", "Bottes et bottines"],
-  [/\bsandales?\b|\bsandals?\b|\bmules?\b|\bespadrilles?\b/, "Chaussures", "Sandales"],
-  [/\bescarpins?\b|\bpumps\b|\bheels\b/, "Chaussures", "Escarpins"],
-  [/\bballerines?\b|\bballet flats?\b|\bmary ?janes?\b/, "Chaussures", "Ballerines"],
-  [/\bmocassins?\b|\bloafers?\b|\bderbies\b|\bderbys?\b/, "Chaussures", "Mocassins"],
-  [/\bchaussures?\b|\bshoes?\b/, "Chaussures", null, true],
-  [/\bnew balance\b|\bveja\b|\bnike\b|\badidas\b|\bconverse\b|\bvans\b|\basics\b|\bsaucony\b|\bsalomon\b/, "Chaussures", "Baskets", true],
-  [/\bsacs? a dos\b|\bbackpacks?\b/, "Sacs", "Sacs à dos"],
-  [/\bbandouliere\b|\bcrossbody\b/, "Sacs", "Sacs bandoulière"],
-  [/\bcabas\b|\btote( bags?)?\b|\btotes\b/, "Sacs", "Cabas"],
-  [/\bpochettes?\b|\bclutch(es)?\b/, "Sacs", "Pochettes"],
-  [/\bsacs? a main\b|\bhandbags?\b/, "Sacs", "Sacs à main"],
-  [/\bsacs?\b|\bbags?\b/, "Sacs", null, true],
-  [/\bceintures?\b|\bbelts?\b/, "Accessoires", "Ceintures"],
-  [/\becharpes?\b|\bfoulards?\b|\bscarf\b|\bscarves\b|\bcarres? de soie\b/, "Accessoires", "Écharpes et foulards"],
-  [/\bcolliers?\b|\bbracelets?\b|\bboucles? d ?oreilles?\b|\bbagues?\b|\bbijoux?\b|\bnecklaces?\b|\bearrings?\b|\bjewel(le)?ry\b/, "Accessoires", "Bijoux"],
-  [/\bchapeaux?\b|\bbonnets?\b|\bcasquettes?\b|\bberets?\b|\bhats?\b|\bbeanies?\b/, "Accessoires", "Chapeaux et bonnets"],
-  [/\blunettes?\b|\bsunglasses\b/, "Accessoires", "Lunettes de soleil"],
-];
-
-function devinerCategorie(texte) {
-  const t = normaliser(texte).replace(/[_/>|]+/g, " ").replace(/'/g, " ");
-  let choix = null;
-  for (const [motif, categorie, sous, faible] of MOTS_CATEGORIES) {
-    const m = t.match(motif);
-    if (!m) continue;
-    const rang = (faible ? 100000 : 0) + m.index;
-    if (!choix || rang < choix.rang) choix = { rang, categorie, sous };
+  if (w.url && w.verif_statut === "bloque") {
+    lignes.push("Ce site bloque la vérification automatique : touche le favori « → Wishlist » sur la page de l’article pour mettre à jour le prix et le stock.");
   }
-  if (!choix) return { categorie: null, sous_categorie: null };
-  let sous = choix.sous;
-  if (choix.categorie === "Robes" || choix.categorie === "Jupes") {
-    const nom = choix.categorie === "Robes" ? "Robes" : "Jupes";
-    if (!sous && /\bmidi\b/.test(t)) sous = `${nom} midi`;
-    else if (!sous && /\blongues?\b|\bmaxi\b/.test(t)) sous = `${nom} longues`;
-    else if (!sous && /\bcourtes?\b|\bmini\b/.test(t)) sous = `${nom} courtes`;
-  }
-  if (sous === "Pulls" && /sans manches|sleeveless/.test(t)) sous = "Pulls sans manches";
-  return { categorie: choix.categorie, sous_categorie: sous };
-}
-
-function nettoyerTitre(titre) {
-  if (!titre) return null;
-  const parties = String(titre).split(/\s[|–—-]\s/);
-  return (parties[0].trim().length >= 3 ? parties[0] : titre).trim().slice(0, 200);
-}
-
-function preparerSouhait(lu, url) {
-  const base = devinerDepuisLien(url);
-  const titre = nettoyerTitre(lu.titre) ?? base.titre;
-  const marque = marqueCanonique(lu.marque) ?? base.marque ?? MARQUES.find((m) => normaliser(m) === normaliser(lu.site)) ?? null;
-  const chemin = (() => { try { return new URL(url).pathname.replace(/[-_/]+/g, " "); } catch { return ""; } })();
-  return {
-    titre, marque, url: lu.url ?? url, image: lu.image ?? null, site: lu.site ?? base.site,
-    prix: lu.prix != null && (!lu.devise || lu.devise.toUpperCase() === "EUR") ? lu.prix : null,
-    ...devinerCategorie([lu.categorie, titre, chemin].filter(Boolean).join(" ")),
-  };
+  return lignes.length ? `<div class="suivi-souhait">${lignes.map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : "";
 }
 
 // Favori Safari « → Wishlist » : lit la page de l'article dans Safari (titre, prix, photo
@@ -696,14 +654,23 @@ let prix=o?(o.price||o.lowPrice||(o.priceSpecification&&o.priceSpecification.pri
 prix=prix||m("product:price:amount")||m("og:price:amount")||m("price");
 if(!prix){const e=q('[itemprop="price"]');if(e)prix=e.getAttribute("content")||e.textContent;}
 if(!prix){for(const e of document.querySelectorAll('[class*="price" i],[data-testid*="price" i],[id*="price" i]')){const t=(e.textContent||"").match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\s?€/);if(t){prix=t[0];break;}}}
+const dispos=[];const ajoutDispo=x=>{if(!x)return;dispos.push(x.availability);[].concat(x.offers||[]).forEach(y=>dispos.push(y&&y.availability));};
+if(p){[].concat(p.offers||[]).forEach(ajoutDispo);if(Array.isArray(p.hasVariant))p.hasVariant.forEach(v=>[].concat((v&&v.offers)||[]).forEach(ajoutDispo));}
+const ia=q('[itemprop="availability"]');
+const dispo=[...new Set(dispos.filter(Boolean).map(String))].join(" ").slice(0,2000)||m("product:availability")||m("og:availability")||m("availability")||(ia&&(ia.getAttribute("href")||ia.getAttribute("content")||ia.textContent))||null;
 const h1=q("h1");
-const d={url:location.href.split("#")[0],titre:(p&&p.name)||m("og:title")||(h1&&h1.textContent.trim())||document.title,marque:nom(p&&p.brand)||m("product:brand")||m("og:brand"),prix:prix==null?null:String(prix),devise:(o&&o.priceCurrency)||m("product:price:currency")||m("og:price:currency"),image:img(p&&p.image)||m("og:image"),categorie:(p&&typeof p.category==="string"&&p.category)||fil,site:m("og:site_name")||location.hostname};
+const d={url:location.href.split("#")[0],titre:(p&&p.name)||m("og:title")||(h1&&h1.textContent.trim())||document.title,marque:nom(p&&p.brand)||m("product:brand")||m("og:brand"),prix:prix==null?null:String(prix),devise:(o&&o.priceCurrency)||m("product:price:currency")||m("og:price:currency"),image:img(p&&p.image)||m("og:image"),categorie:(p&&typeof p.category==="string"&&p.category)||fil,site:m("og:site_name")||location.hostname,dispo:dispo};
 if(d.image){try{d.image=new URL(d.image,location.href).href;}catch(e){d.image=null;}}
 let j=null;
 try{const r=await fetch(U,{method:"POST",headers:{"content-type":"application/json","x-ingest-token":T},body:JSON.stringify(d)});j=await r.json();}
 catch(e){const s=btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");location.href=U+"?t="+T+"&d="+s;return;}
 if(!j||!j.ok){const b=document.getElementById("suivi-mode-bulle");if(b)b.remove();alert("Suivi mode : "+((j&&j.erreur)||"ajout impossible, réessaie."));return;}
-bulle("✓ "+(j.doublon?"Déjà dans ta wishlist, mis à jour":"Ajouté à ta wishlist")+" : "+j.titre+(j.prix!=null?", "+String(j.prix).replace(".",",")+" €":""),5000);
+const px=v=>String(v).replace(".",",")+" €";
+let msg="✓ "+(j.doublon?"Déjà dans ta wishlist, mis à jour":"Ajouté à ta wishlist")+" : "+j.titre;
+if(j.prix!=null)msg+=", "+px(j.prix);
+if(j.doublon&&j.prix_initial!=null&&j.prix!=null&&Number(j.prix_initial)!==Number(j.prix))msg+=" (au départ "+px(j.prix_initial)+")";
+if(j.en_stock===false)msg+=", épuisé";
+bulle(msg,5000);
 })();`;
   const code = src.replace("__T__", jeton).replace("__U__", `${CONFIG.url}/functions/v1/wishlist-ajout`).replace(/\n/g, "");
   return "javascript:" + encodeURIComponent(code);
@@ -1149,7 +1116,18 @@ function changerVue(vue, ancre) {
   etat.vueChangee = true;
   rendre();
   if (ancre) document.getElementById(ancre)?.scrollIntoView({ block: "start" });
-  if (vue === "wishlist") actualiserWishlist();
+  if (vue === "wishlist") actualiserWishlist().then(verifierWishlist);
+}
+
+// Au plus une vérification toutes les 10 minutes ; le serveur ne relit chaque article que toutes les 6 heures
+async function verifierWishlist() {
+  if (!api.verifierWishlist || Date.now() - etat.derniereVerif < 10 * 60_000) return;
+  if (!etat.wishlist.some((w) => w.url && !w.achete)) return;
+  etat.derniereVerif = Date.now();
+  try {
+    const bilanVerif = await api.verifierWishlist();
+    if (bilanVerif?.verifies) await actualiserWishlist();
+  } catch { /* hors connexion : on réessaiera à la prochaine ouverture */ }
 }
 
 // Les articles envoyés par le favori Safari arrivent côté serveur : on relit la liste
@@ -1199,17 +1177,6 @@ const actions = {
   souhait: (el) => {
     const w = etat.wishlist.find((x) => x.id === el.dataset.id);
     if (w) feuilleSouhait(w);
-  },
-  "coller-lien": async () => {
-    const champ = document.querySelector('#form-lien [name="url"]');
-    try {
-      const lien = extraireLien(await navigator.clipboard.readText());
-      if (!lien) return toast("Le presse-papiers ne contient pas de lien.");
-      champ.value = lien;
-    } catch {
-      champ.focus();
-      toast("Fais un appui long dans le champ, puis « Coller ».");
-    }
   },
   "souhait-achete": (el) => {
     const w = etat.wishlist.find((x) => x.id === el.dataset.id);
@@ -1431,32 +1398,15 @@ async function soumettre(e) {
           sous_categorie: categorie ? texte("sous_categorie") : null,
           url, notes: texte("notes"), image: form.dataset.image || null, site: form.dataset.site || null,
         };
-        if (form.dataset.id) w.id = form.dataset.id;
+        if (form.dataset.id) {
+          w.id = form.dataset.id;
+          const avant = etat.wishlist.find((x) => x.id === w.id);
+          if (avant && avant.prix_initial == null && prixSouhait != null) w.prix_initial = prixSouhait;
+        }
         await api.enregistrerSouhait(w);
         fermerFeuille();
         toast(form.dataset.id ? "Article enregistré" : "Ajouté à la wishlist");
         await recharger();
-        return;
-      }
-      case "form-lien": {
-        const url = extraireLien(d.get("url"));
-        if (!url) throw new Error("Colle un lien complet, qui commence par https://");
-        bouton.textContent = "Lecture de la page…";
-        let lu = null;
-        try { lu = await api.apercuLien(url); } catch (err) { lu = { ok: false, erreur: traduire(err).message }; }
-        bouton.textContent = "Récupérer l’article";
-        const souhait = preparerSouhait(lu?.ok ? lu : {}, url);
-        const infos = [];
-        if (!lu?.ok) {
-          const nomSite = souhait.marque ?? souhait.site ?? "Ce site";
-          infos.push(lu?.statut === 403 || lu?.statut === 401 || lu?.statut === 429
-            ? `${nomSite} bloque la lecture automatique de ses pages. La marque et le titre viennent du lien : vérifie-les et ajoute le prix.`
-            : `${lu?.erreur ?? "Lecture impossible."} Complète les informations à la main.`);
-        }
-        else if (lu.devise && lu.devise.toUpperCase() !== "EUR") infos.push(`Prix affiché en ${lu.devise} : indique-le en euros.`);
-        form.reset();
-        erreur("lien-erreur", "");
-        feuilleSouhait(souhait, infos.join(" "));
         return;
       }
       case "form-budget": {
@@ -1493,7 +1443,7 @@ async function soumettre(e) {
     }
   } catch (err) {
     const msg = traduire(err).message;
-    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import-fichier": "import-erreur", "form-souhait": "souhait-erreur", "form-lien": "lien-erreur" }[form.id];
+    const cible = { "form-auth": "auth-erreur", "form-op": "op-erreur", "form-budget-mois": "budget-erreur", "form-import-fichier": "import-erreur", "form-souhait": "souhait-erreur" }[form.id];
     if (cible) erreur(cible, msg); else toast(msg);
   } finally {
     if (bouton && document.body.contains(bouton)) bouton.disabled = false;
@@ -1523,6 +1473,61 @@ app.addEventListener("touchend", (e) => {
   if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || duree > 900) return;
   changerMois(dx < 0 ? 1 : -1);
 }, { passive: true });
+
+// Wishlist : appui long (ou clic droit) sur un article → fiche de modification
+let appui = null;
+let ignorerClic = 0;
+function ouvrirFicheSouhait(el) {
+  const w = etat.wishlist.find((x) => x.id === el.dataset.souhait);
+  if (w) feuilleSouhait(w);
+}
+app.addEventListener("touchstart", (e) => {
+  const el = e.target.closest(".ligne-souhait");
+  if (!el || e.touches.length !== 1) return;
+  clearTimeout(appui?.minuteur);
+  const t = e.touches[0];
+  appui = { el, x: t.clientX, y: t.clientY, long: false };
+  appui.minuteur = setTimeout(() => {
+    appui.long = true;
+    el.classList.remove("appui");
+    navigator.vibrate?.(12);
+    ouvrirFicheSouhait(el);
+  }, 480);
+  el.classList.add("appui");
+}, { passive: true });
+app.addEventListener("touchmove", (e) => {
+  if (!appui || appui.long) return;
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - appui.x, t.clientY - appui.y) > 10) {
+    clearTimeout(appui.minuteur);
+    appui.el.classList.remove("appui");
+    appui = null;
+  }
+}, { passive: true });
+const finAppui = (e) => {
+  if (!appui) return;
+  clearTimeout(appui.minuteur);
+  appui.el.classList.remove("appui");
+  const long = appui.long;
+  appui = null;
+  if (!long) return;
+  if (e.cancelable) e.preventDefault(); // pas d'ouverture du lien après un appui long
+  ignorerClic = Date.now();
+};
+app.addEventListener("touchend", finAppui);
+app.addEventListener("touchcancel", finAppui);
+app.addEventListener("click", (e) => {
+  if (Date.now() - ignorerClic < 700 && e.target.closest(".ligne-souhait")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
+app.addEventListener("contextmenu", (e) => {
+  const el = e.target.closest(".ligne-souhait");
+  if (!el) return;
+  e.preventDefault();
+  if (!appui?.long && Date.now() - ignorerClic > 700) ouvrirFicheSouhait(el);
+});
 
 // ---------------------------------------------------------------- Démarrage
 
@@ -1559,7 +1564,7 @@ async function demarrer() {
     if (document.visibilityState !== "visible" || Date.now() - dernierRetour < 2000) return;
     dernierRetour = Date.now();
     navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
-    if (etat.session && !feuille.open) recharger();
+    if (etat.session && !feuille.open) recharger().then(() => { if (etat.vue === "wishlist") verifierWishlist(); });
   };
   document.addEventListener("visibilitychange", auRetour);
   window.addEventListener("pageshow", auRetour);

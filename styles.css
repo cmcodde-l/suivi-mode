@@ -17,8 +17,13 @@
   --kraft-fonce: #A9844A;
   --vente: #1F6E4B;
   --vente-fond: #E2F0E8;
-  --achat: #B12F3C;
-  --achat-fond: #F7E3E5;
+  --achat: #2B59D9;         /* bleu cobalt */
+  --achat-fond: #E4EBFB;
+  --achat-fonce: #1D3FA8;
+  --vente-fonce: #17583B;
+  --hausse: #8A5A12;
+  --danger: #B12F3C;
+  --danger-fond: #F7E3E5;
   --display: "Bricolage", ui-rounded, system-ui, sans-serif;
   --texte: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --r: 14px;
@@ -61,7 +66,7 @@ small { display: block; font-size: 13px; color: var(--encre-2); line-height: 1.3
 .carte h3 { margin-bottom: 6px; }
 .carte p + p { margin-top: 8px; }
 .note { font-size: 14px; color: var(--encre-2); margin-top: 10px; }
-.erreur { color: var(--achat); font-size: 14px; margin-top: 10px; min-height: 1em; }
+.erreur { color: var(--danger); font-size: 14px; margin-top: 10px; min-height: 1em; }
 .vide { background: var(--surface); border-radius: var(--r); padding: 22px 18px; color: var(--encre-2); }
 .vide strong { display: block; color: var(--encre); font-family: var(--display); font-size: 18px; margin-bottom: 4px; }
 .etapes { margin: 10px 0 0; padding-left: 22px; }
@@ -85,23 +90,41 @@ small { display: block; font-size: 13px; color: var(--encre-2); line-height: 1.3
 .icone-btn:disabled { opacity: .25; cursor: default; }
 .icone-btn svg { width: 22px; height: 22px; }
 
-/* Carte du solde */
-.carte-solde {
-  display: block; background: var(--encre); color: #fff; border-radius: 18px;
-  padding: 18px 18px 0; box-shadow: 0 10px 24px rgba(29, 36, 51, .18);
-}
-.cs-libelle { display: block; font-size: 15px; color: rgba(255, 255, 255, .72); }
+/* Carte du solde : teinte selon le signe, gros chiffre, ventes et achats côte à côte */
+.carte-solde { display: block; border-radius: 22px; padding: 16px 18px 16px; background: var(--surface); color: var(--encre); }
+.carte-solde.negatif { background: var(--achat-fond); }
+.carte-solde.positif { background: var(--vente-fond); }
+.cs-libelle { display: block; font-size: 15px; font-weight: 560; color: var(--encre-2); }
 .cs-montant {
-  display: block; margin-top: 2px; font-family: var(--display); font-size: clamp(40px, 12vw, 52px);
-  font-weight: 760; font-stretch: 80%; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  margin: 2px 0 0; font-family: var(--display); font-size: clamp(54px, 17vw, 74px);
+  font-weight: 800; font-stretch: 75%; line-height: .98; letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.cs-montant.vente { color: #8FDDB6; }
-.cs-montant.achat { color: #FFB3BB; }
-.cs-detail { display: flex; margin: 16px -18px 0; border-top: 1px solid rgba(255, 255, 255, .14); }
-.cs-detail > div { flex: 1; padding: 12px 18px 14px; }
-.cs-detail > div + div { border-left: 1px solid rgba(255, 255, 255, .14); }
-.cs-lib { display: block; font-size: 13px; color: rgba(255, 255, 255, .65); }
-.cs-val { display: block; font-weight: 650; font-size: 17px; font-variant-numeric: tabular-nums; }
+.negatif .cs-montant { color: var(--achat-fonce); }
+.positif .cs-montant { color: var(--vente-fonce); }
+.cs-signe { margin-right: .02em; }
+.cs-cents { font-size: .36em; font-weight: 700; letter-spacing: 0; vertical-align: 1.15em; margin-left: .06em; }
+.cs-phrase { margin-top: 6px; font-size: 15px; color: var(--encre); }
+.cs-barre { display: flex; gap: 4px; height: 16px; margin-top: 14px; }
+.cs-barre.vide { border-radius: 8px; background: rgba(29, 36, 51, .08); }
+.cs-seg { flex-basis: 0; min-width: 16px; border-radius: 8px; }
+.cs-seg[style="flex-grow:0"] { display: none; }
+.cs-seg.vente { background: var(--vente); }
+.cs-seg.achat { background: var(--achat); }
+.cs-cols { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; }
+.cs-col { display: flex; flex-direction: column; }
+.cs-col.achat { align-items: flex-end; text-align: right; }
+.cs-lib { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--encre-2); }
+.cs-lib::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.cs-col.vente .cs-lib::before { background: var(--vente); }
+.cs-col.achat .cs-lib::before { background: var(--achat); }
+.cs-col strong { font-family: var(--display); font-size: 24px; font-weight: 750; font-stretch: 85%; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.cs-nb { font-size: 14px; color: var(--encre-2); }
+.cs-offerts { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(29, 36, 51, .1); font-size: 14px; color: var(--encre-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .carte-solde.anime .cs-barre:not(.vide) { animation: devoiler 700ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes devoiler { from { clip-path: inset(0 100% 0 0 round 8px); } to { clip-path: inset(0 0 0 0 round 8px); } }
+}
 
 /* Budget */
 .budget { display: block; width: 100%; text-align: left; margin-top: 12px; background: var(--surface); border: 0; border-radius: var(--r); padding: 14px 16px; }
@@ -178,7 +201,7 @@ small { display: block; font-size: 13px; color: var(--encre-2); line-height: 1.3
 }
 .btn-principal { background: var(--encre); color: #fff; }
 .btn-large { width: 100%; }
-.btn-danger { background: var(--achat-fond); color: var(--achat); }
+.btn-danger { background: var(--danger-fond); color: var(--danger); }
 .btn-petit { min-height: 36px; padding: 7px 13px; font-size: 14px; border-radius: 10px; }
 .btn:disabled { opacity: .5; }
 .btn-lien { background: none; border: 0; padding: 8px 0; color: var(--encre); text-decoration: underline; text-underline-offset: 3px; font-size: 15px; }
@@ -315,32 +338,38 @@ dialog#feuille::backdrop { background: rgba(29, 36, 51, .42); }
 }
 
 /* ---------- Wishlist ---------- */
-.saisie-lien { display: flex; gap: 8px; margin-top: 12px; }
-.saisie-lien input {
-  flex: 1; min-width: 0; padding: 10px 12px; border: 1.5px solid var(--trait); border-radius: 10px;
-  background: var(--surface); font-size: 16px; color: var(--encre);
+.btn-plus {
+  width: 40px; height: 40px; flex-shrink: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--encre); color: #fff;
 }
-.saisie-lien input:focus { border-color: var(--encre); outline: none; }
-.rangee-serree { margin-top: 4px; }
+.btn-plus svg { width: 22px; height: 22px; }
+.ligne-souhait {
+  color: var(--encre); text-decoration: none;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  transition: background-color .15s, transform .15s;
+}
+.ligne-souhait img { -webkit-touch-callout: none; pointer-events: none; }
+.ligne-souhait.appui { background: var(--surface-2); transform: scale(.985); }
+.liste + .legende { margin-top: 8px; }
 .vignette { width: 46px; height: 58px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--fond); }
 .vignette-vide { display: grid; place-items: center; color: var(--encre-2); }
 .vignette-vide svg { width: 20px; height: 20px; }
+.stock { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 12px; font-weight: 600; }
+.stock::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.stock.en-stock { color: var(--vente); }
+.stock.epuise { color: var(--hausse); }
+.prix-avant { font-size: 13px; color: var(--encre-2); text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.prix-baisse { color: var(--vente); }
+.prix-hausse { color: var(--hausse); }
+.prix-baisse > span, .prix-hausse > span { font-size: 11px; }
 .liste.achetes { margin-top: 8px; opacity: .65; }
+.vide .btn-lien { display: block; margin-top: 6px; }
 .souhait-image { display: block; max-height: 240px; margin: 0 auto 12px; border-radius: var(--r); object-fit: contain; background: var(--surface); }
+.suivi-souhait { margin-bottom: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface); font-size: 14px; color: var(--encre-2); }
+.suivi-souhait p + p { margin-top: 4px; }
 .encart {
   margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r);
   border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16); font-size: 15px;
 }
 a.btn { color: var(--encre); }
-
-/* Astuce favori Safari (Wishlist) */
-.astuce {
-  display: flex; gap: 12px; align-items: flex-start; width: 100%; margin-bottom: 12px; text-align: left;
-  border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16); border-radius: var(--r);
-  padding: 12px 14px; font-size: 14px; color: var(--encre-2);
-}
-.astuce strong { display: block; color: var(--encre); font-size: 15px; }
-.badge-coeur { background: var(--surface); color: var(--encre); width: 28px; height: 28px; }
-.badge-coeur svg { width: 16px; height: 16px; }
-.lien-astuce { display: block; margin-top: 4px; color: var(--encre); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .carte { scroll-margin-top: 12px; }
