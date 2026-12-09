@@ -551,9 +551,7 @@ function vueWishlist() {
       <button class="btn-plus" type="button" data-action="souhait-manuel" aria-label="Ajouter un article à la main">${ICONES.ajout}</button></header>
     <div class="bloc-tete"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prixRond(total)}</span>` : ""}</div>
     ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>
-      <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.${etat.params?.releve_le
-        ? ` Prix et stock relevés par ton iPhone ${quand(etat.params.releve_le)}.` : ""}</p>
-      ${etat.params?.releve_le ? "" : `<button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="raccourci">Suivre le prix et le stock chaque jour</button>`}`
+      <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.</p>`
       : `<div class="vide"><strong>Ta wishlist est vide</strong>Partage un article depuis l’app d’une marque avec « Ajouter à ma wishlist », ou ajoute-le à la main avec le bouton +.
         <button class="btn-lien" data-action="vue" data-vue="reglages" data-ancre="partage">Installer le partage depuis les apps</button></div>`}
     ${achetes.length ? `<button class="btn-lien" data-action="voir-achetes">${etat.voirAchetes ? "Masquer" : "Voir"} ${pluriel(achetes.length, "article acheté", "articles achetés")}</button>
@@ -711,15 +709,14 @@ function vueReglages() {
 
   <section class="carte" id="partage">
     <h3>Ajouter depuis l’app d’une marque</h3>
-    <p>Dans l’app Mango, Sézane ou une autre, touche Partager sur un article puis « Ajouter à ma wishlist ». L’article arrive dans ta wishlist avec son prix et sa photo, sans ouvrir Safari ni cette app.</p>
+    <p>Dans l’app Mango, Sézane ou une autre, touche Partager sur un article puis « Ajouter à ma wishlist ». L’article arrive dans ta wishlist en quelques secondes, sans ouvrir Safari ni cette app.</p>
     <h4>Créer le raccourci (une seule fois)</h4>
     <p class="note">Pour ajouter une action, touche la barre « Rechercher des actions » en bas de l’écran, tape son nom puis touche-la.</p>
     <ol class="etapes">
       <li>Touche « Copier l’adresse de partage » ci-dessous.</li>
       <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Ajouter à ma wishlist ».</li>
       <li>Touche ⓘ en bas de l’écran et active « Afficher dans la feuille de partage ».</li>
-      <li>Ajoute « Obtenir le contenu de l’URL ». Touche « URL » et choisis « Entrée du raccourci ».</li>
-      <li>Ajoute de nouveau « Obtenir le contenu de l’URL » et colle l’adresse copiée à la place de « URL ». Touche la flèche › : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Entrée du raccourci », puis corps de la requête « Fichier » avec « Contenu de l’URL ».</li>
+      <li>Ajoute « Obtenir le contenu de l’URL » et colle l’adresse copiée à la place de « URL ». Touche la flèche › : méthode « POST », corps de la requête « JSON », puis « Ajouter un nouveau champ » → « Texte » avec la clé <code>partage</code> et la valeur « Entrée du raccourci ».</li>
       <li>Ajoute « Afficher la notification » et remplace son texte par « Contenu de l’URL ».</li>
     </ol>
     <h4>L’utiliser</h4>
@@ -730,37 +727,7 @@ function vueReglages() {
     <div class="rangee">
       <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? `${CONFIG.url}/functions/v1/wishlist-ajout?t=${p.jeton_reception}` : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier l’adresse de partage</button>
     </div>
-    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Si un site ne laisse pas lire sa page, l’article est quand même ajouté avec son lien et sa marque : tu pourras compléter le prix dans l’app.</p>
-  </section>
-
-  <section class="carte" id="raccourci">
-    <h3>Suivi du prix et du stock, chaque jour</h3>
-    <p>Un raccourci sur ton iPhone ouvre chaque jour les pages de ta wishlist, comme tu le ferais, et envoie le prix et le stock à l’app. Ça marche aussi pour les sites qui refusent la lecture depuis le serveur, comme Sézane. Plus besoin de repasser par Safari.</p>
-    <p class="statut-raccourci ${p.releve_le ? "actif" : ""}">${p.releve_le ? `Dernier passage du raccourci : ${quand(p.releve_le)}.` : "Raccourci pas encore installé."}</p>
-    <h4>Créer le raccourci (une seule fois)</h4>
-    <p class="note">Pour ajouter une action, touche la barre « Rechercher des actions » en bas de l’écran, tape son nom puis touche-la.</p>
-    <ol class="etapes">
-      <li>Touche « Copier l’adresse du raccourci » ci-dessous.</li>
-      <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Suivi wishlist ».</li>
-      <li>Ajoute « Obtenir le contenu de l’URL » et colle l’adresse à la place de « URL ».</li>
-      <li>Ajoute « Répéter avec chaque » : il se remplit tout seul avec « Contenu de l’URL ». Deux blocs apparaissent, « Répéter avec chaque élément » et « Fin de la répétition ».</li>
-      <li>Entre ces deux blocs, ajoute deux actions (si une action arrive sous « Fin de la répétition », fais-la glisser au-dessus) :
-        <ul>
-          <li>« Obtenir le contenu de l’URL », avec « Élément répété » comme URL ;</li>
-          <li>« Obtenir le contenu de l’URL », avec l’adresse copiée. Touche la flèche ›  : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Élément répété », puis corps de la requête « Fichier » avec « Contenu de l’URL » (celui de l’action juste au-dessus).</li>
-        </ul></li>
-      <li>Touche ▶ pour l’essayer. Raccourcis demande l’accès à chaque site : choisis « Toujours autoriser ». Reviens ici : l’heure du passage s’affiche en haut.</li>
-    </ol>
-    <h4>Le lancer tout seul chaque jour</h4>
-    <ol class="etapes">
-      <li>Dans Raccourcis, onglet « Automatisation », touche + puis « Heure de la journée ».</li>
-      <li>Choisis une heure, « Quotidiennement », puis « Exécuter immédiatement ».</li>
-      <li>Choisis le raccourci « Suivi wishlist ».</li>
-    </ol>
-    <div class="rangee">
-      <button class="btn btn-petit btn-principal" data-action="copier" data-texte="${esc(p.jeton_reception ? `${CONFIG.url}/functions/v1/wishlist-releve?t=${p.jeton_reception}` : "")}" ${p.jeton_reception ? "" : "disabled"}>Copier l’adresse du raccourci</button>
-    </div>
-    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Si un site refuse aussi le raccourci, l’article l’indique dans sa fiche : le favori reste alors la solution pour ce site. Après un article ajouté depuis un nouveau site, lance le raccourci une fois à la main pour autoriser ce site.</p>
+    <p class="note">L’adresse contient ta clé personnelle, comme le favori. Le prix et la photo arrivent quand le site laisse lire sa page. Sinon, l’article est ajouté avec son nom, sa marque et son lien : complète le prix dans l’app, ou touche le favori « → Wishlist » sur sa page dans Safari.</p>
   </section>
 
   <section class="carte" id="favori">
@@ -1227,12 +1194,12 @@ const actions = {
   regenerer: async (el) => {
     if (el.dataset.confirme !== "1") {
       el.dataset.confirme = "1";
-      el.textContent = "Confirmer : l’ancien favori et les raccourcis cesseront de marcher";
+      el.textContent = "Confirmer : l’ancien favori et le raccourci de partage cesseront de marcher";
       return;
     }
     try {
       await api.regenererJeton();
-      toast("Nouvelle clé créée : recopie le favori et les adresses des raccourcis");
+      toast("Nouvelle clé créée : recopie le favori et l’adresse de partage");
       await recharger();
     } catch (e) { toast(traduire(e).message); }
   },
