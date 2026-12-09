@@ -45,6 +45,7 @@ h2 { font-size: 20px; line-height: 1.2; font-stretch: 92%; }
 h3 { font-size: 16px; }
 p { margin: 0; }
 :focus-visible { outline: 3px solid var(--encre); outline-offset: 2px; }
+[hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .chargement { padding: 40vh 20px 0; text-align: center; color: var(--encre-2); }
 
@@ -154,15 +155,6 @@ p { margin: 0; }
 .budget.depasse strong { color: var(--achat); }
 .budget-note { display: block; margin-top: 8px; font-size: 13px; color: var(--encre-2); }
 
-/* ---------- Bandeau « à vérifier » ---------- */
-.bandeau {
-  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 12px;
-  border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16);
-  border-radius: var(--r-moyen); padding: 12px 14px; text-align: left;
-}
-.bandeau strong { font-weight: 650; }
-.bandeau span:last-child { margin-left: auto; color: var(--encre-2); }
-
 /* ---------- Graphique ---------- */
 .graphique { background: var(--surface); border-radius: var(--r-moyen); padding: 14px 12px 8px; }
 .graphique svg { width: 100%; height: auto; display: block; }
@@ -255,10 +247,6 @@ label.champ, .champ { display: block; margin-top: 14px; font-size: 14px; color: 
 }
 .champ textarea { min-height: 76px; resize: vertical; }
 .champ input:focus, .champ select:focus, .champ textarea:focus { border-color: var(--encre); outline: none; }
-.champ-montant { position: relative; }
-.champ-montant input { font-family: var(--display); font-size: 34px; font-weight: 700; font-stretch: 85%; padding-right: 44px; }
-.champ-montant::after { content: "€"; position: absolute; right: 16px; bottom: 14px; font-family: var(--display); font-size: 26px; color: var(--encre-2); }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bascule { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; }
 .bascule input { width: 51px; height: 31px; appearance: none; -webkit-appearance: none; background: var(--trait); border-radius: 16px; position: relative; flex-shrink: 0; transition: background .2s; }
 .bascule input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .2s; }
@@ -284,17 +272,6 @@ dialog#feuille::backdrop { background: rgba(29, 36, 51, .42); }
 .feuille-tete { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; background: var(--fond); }
 .feuille-corps { padding: 0 16px calc(env(safe-area-inset-bottom) + 20px); }
 .feuille-actions { display: grid; gap: 10px; margin-top: 22px; }
-.type-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.type-choix label { position: relative; }
-.type-choix input { position: absolute; opacity: 0; inset: 0; }
-.type-choix span {
-  display: block; text-align: center; padding: 12px; border-radius: 12px; font-weight: 650;
-  background: var(--surface); border: 1.5px solid var(--trait); color: var(--encre-2);
-}
-.type-choix input:focus-visible + span { outline: 3px solid var(--encre); outline-offset: 2px; }
-.type-choix input[value="achat"]:checked + span { border-color: var(--achat); background: var(--achat-fond); color: var(--achat); }
-.type-choix input[value="vente"]:checked + span { border-color: var(--vente); background: var(--vente-fond); color: var(--vente); }
-
 /* ---------- Barre d'onglets ---------- */
 .onglets {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
@@ -332,3 +309,77 @@ dialog#feuille::backdrop { background: rgba(29, 36, 51, .42); }
   background: var(--encre); color: #fff; font-size: 15px; transition: opacity .2s, transform .2s;
 }
 #toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Accueil : période ---------- */
+.entete-accueil { margin: 8px 0 4px; }
+.entete-accueil .mois-nav { margin-top: 14px; min-height: 52px; }
+.titre-periode { flex: 1; text-align: center; }
+.titre-periode .discret { margin-top: 2px; }
+.budget-vide { color: var(--encre-2); font-size: 15px; text-align: center; border: 1.5px dashed var(--trait); background: transparent; }
+
+/* ---------- Résumé par catégorie ---------- */
+.categorie + .categorie { border-top: 1px solid var(--fond); }
+.categorie .ligne { border-top: 0; }
+.barre { display: flex; height: 5px; margin-top: 7px; border-radius: 3px; overflow: hidden; background: var(--fond); max-width: 220px; }
+.barre-vente { background: var(--vente); }
+.barre-achat { background: var(--achat); }
+.chevron { width: 18px; height: 18px; flex-shrink: 0; color: var(--encre-2); transition: transform .2s; }
+.chevron svg { width: 18px; height: 18px; display: block; }
+.categorie.ouverte .chevron { transform: rotate(90deg); }
+.chevron-vide { visibility: hidden; }
+.sous-liste { background: #F7F8FA; }
+.ligne-sous { padding-left: 28px; min-height: 52px; border-top: 1px solid var(--fond); }
+.ligne-sous .ligne-titre { font-weight: 450; font-size: 15px; }
+.ligne-sous .montant { font-size: 15px; }
+
+/* ---------- Formulaire d'opération ---------- */
+.segment-type label { flex: 1; position: relative; display: block; }
+.segment-type input { position: absolute; opacity: 0; inset: 0; margin: 0; }
+.segment-type span { display: block; text-align: center; border-radius: 8px; padding: 9px 6px; font-size: 15px; font-weight: 600; color: var(--encre-2); }
+.segment-type input:checked + span { background: var(--surface); box-shadow: 0 1px 3px rgba(29, 36, 51, .14); }
+.segment-type input[value="achat"]:checked + span { color: var(--achat); }
+.segment-type input[value="vente"]:checked + span { color: var(--vente); }
+.segment-type input:focus-visible + span { outline: 3px solid var(--encre); outline-offset: 1px; }
+
+.carte-montant { display: block; margin-top: 12px; background: var(--surface); border-radius: var(--r-moyen); padding: 12px 16px 8px; }
+.carte-montant-lib { display: block; font-size: 14px; color: var(--encre-2); }
+.carte-montant-saisie { display: flex; align-items: baseline; gap: 6px; }
+.carte-montant-saisie input {
+  flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; color: var(--encre);
+  font-family: var(--display); font-size: 42px; font-weight: 700; font-stretch: 82%; font-variant-numeric: tabular-nums;
+}
+.carte-montant-saisie input:focus { outline: none; }
+.carte-montant:focus-within { box-shadow: 0 0 0 2px var(--encre); }
+.carte-montant-saisie span { font-family: var(--display); font-size: 28px; font-weight: 600; color: var(--encre-2); }
+
+.groupe { margin-top: 12px; background: var(--surface); border-radius: var(--r-moyen); overflow: hidden; }
+.rangee-champ {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px;
+  border-top: 1px solid var(--fond); font-size: 16px; color: var(--encre);
+}
+.rangee-champ:first-child { border-top: 0; }
+.rangee-champ > span { flex-shrink: 0; }
+.rangee-champ:focus-within { background: #F7F8FA; }
+.rangee-champ input, .rangee-champ select {
+  flex: 1; min-width: 0; height: 52px; border: 0; background: transparent; padding: 0;
+  font-size: 16px; color: var(--encre-2); text-align: right; text-align-last: right;
+  -webkit-appearance: none; appearance: none;
+}
+.rangee-champ input:focus, .rangee-champ select:focus { outline: none; color: var(--encre); }
+.rangee-champ input::placeholder { color: #9AA1AE; }
+.rangee-champ input[type="date"]::-webkit-date-and-time-value { text-align: right; }
+.rangee-champ select {
+  padding-right: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23586174' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right center / 12px no-repeat;
+}
+.groupe-notes {
+  display: block; width: 100%; min-height: 84px; border: 0; background: transparent; resize: vertical;
+  padding: 14px 16px; font-size: 16px; color: var(--encre);
+}
+.groupe-notes:focus { outline: none; }
+.groupe:has(.groupe-notes:focus) { box-shadow: 0 0 0 2px var(--encre); }
+.encart {
+  margin-bottom: 14px; padding: 12px 14px; border-radius: var(--r-moyen);
+  border: 1.5px dashed var(--kraft-fonce); background: rgba(217, 184, 119, .16); font-size: 15px;
+}
+.encart .btn { display: flex; margin-top: 10px; }

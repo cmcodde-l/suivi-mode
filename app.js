@@ -7,8 +7,20 @@ const CONFIG = {
 };
 const FONCTIONS = CONFIG.url + "/functions/v1";
 const HOTE = CONFIG.url.replace("https://", "");
-const CATEGORIES = ["Hauts", "Pulls et gilets", "Robes", "Jupes", "Pantalons et jeans", "Vestes et manteaux", "Chaussures", "Sacs", "Accessoires", "Autre"];
-const SITES = ["Vinted", "Vestiaire Collective", "Leboncoin", "Beebs", "Boutique", "Autre"];
+const TAXONOMIE = {
+  "Hauts": ["T-shirts", "Chemises et blouses", "Tops et débardeurs", "Sweats"],
+  "Pulls et gilets": ["Pulls", "Gilets", "Pulls sans manches"],
+  "Robes": ["Robes courtes", "Robes midi", "Robes longues", "Combinaisons"],
+  "Jupes": ["Jupes courtes", "Jupes midi", "Jupes longues"],
+  "Pantalons et jeans": ["Jeans", "Pantalons", "Shorts", "Leggings"],
+  "Vestes et manteaux": ["Vestes", "Blazers", "Manteaux", "Trenchs", "Doudounes"],
+  "Chaussures": ["Baskets", "Bottes et bottines", "Sandales", "Escarpins", "Ballerines", "Mocassins"],
+  "Sacs": ["Sacs à main", "Sacs bandoulière", "Cabas", "Pochettes", "Sacs à dos"],
+  "Accessoires": ["Ceintures", "Écharpes et foulards", "Bijoux", "Chapeaux et bonnets", "Lunettes de soleil"],
+  "Autre": [],
+};
+const MARQUES = ["Sézane", "Mango", "Promod", "Petit Bateau", "Zara", "H&M", "Octobre Éditions", "Monoprix"]
+  .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
 
 // ---------------------------------------------------------------- Outils
 
@@ -148,6 +160,8 @@ const etat = {
   filtre: "tout",
   recherche: "",
   filtreDressing: "en_ligne",
+  periode: "mois",
+  ouvertes: new Set(),
   modeAuth: "connexion",
   ops: [],
   params: null,
@@ -175,20 +189,41 @@ async function recharger() {
 
 // ---------------------------------------------------------------- Calculs
 
+const PERIODES = [["mois", "Mois"], ["3", "3 mois"], ["6", "6 mois"], ["12", "12 mois"]];
 const opsDuMois = (m) => etat.ops.filter((o) => o.date.startsWith(m));
-function bilan(m) {
-  const liste = opsDuMois(m);
+function bilanOps(liste) {
   const ventes = somme(liste.filter((o) => o.type === "vente"), (o) => o.montant);
   const achats = somme(liste.filter((o) => o.type === "achat"), (o) => o.montant);
   return { ventes, achats, solde: ventes - achats, nombre: liste.length };
 }
+const bilan = (m) => bilanOps(opsDuMois(m));
 function budgetDuMois(m) {
   const special = etat.budgets.find((b) => b.mois.startsWith(m));
   if (special) return { montant: Number(special.montant), special: true };
   const defaut = etat.params?.budget_defaut;
   return defaut == null ? null : { montant: Number(defaut), special: false };
 }
-const aVerifier = () => etat.ops.filter((o) => o.statut === "a_verifier");
+// Mois couverts par la période choisie sur l'accueil (le mois affiché, ou les N derniers mois)
+function moisDeLaPeriode() {
+  if (etat.periode === "mois") return [etat.mois];
+  const n = Number(etat.periode);
+  return Array.from({ length: n }, (_, i) => decalerMois(moisCourant(), i - n + 1));
+}
+function opsDeLaPeriode() {
+  const mois = new Set(moisDeLaPeriode());
+  return etat.ops.filter((o) => mois.has(o.date.slice(0, 7)));
+}
+function titrePeriode() {
+  if (etat.periode === "mois") {
+    return { titre: nomMois(etat.mois), libelle: `Solde de ${nomMois(etat.mois).split(" ")[0].toLowerCase()}`, plage: "" };
+  }
+  const mois = moisDeLaPeriode();
+  const premier = mois[0], dernier = mois[mois.length - 1];
+  const memeAnnee = premier.slice(0, 4) === dernier.slice(0, 4);
+  const debut = memeAnnee ? nomMois(premier).split(" ")[0] : nomMois(premier);
+  const plage = `${debut} à ${nomMois(dernier).toLowerCase()}`;
+  return { titre: `${mois.length} derniers mois`, libelle: `Solde sur ${mois.length} mois`, plage };
+}
 const enLigne = () => etat.annonces.filter((a) => a.en_ligne);
 const horsLigne = () => etat.annonces.filter((a) => !a.en_ligne)
   .sort((a, b) => String(b.retiree_le).localeCompare(String(a.retiree_le)));
@@ -241,22 +276,27 @@ function ecranConnexion() {
 // ----- Accueil
 
 function vueAccueil() {
-  const m = etat.mois;
-  const b = bilan(m);
-  const nomCourt = nomMois(m).split(" ")[0].toLowerCase();
-  const enCours = m === moisCourant();
-  const nv = aVerifier().length;
+  const ops = opsDeLaPeriode();
+  const b = bilanOps(ops);
+  const t = titrePeriode();
+  const parMois = etat.periode === "mois";
+  const enCours = etat.mois === moisCourant();
+  const segment = PERIODES.map(([k, lib]) =>
+    `<button data-action="periode" data-periode="${k}" aria-pressed="${etat.periode === k}">${lib}</button>`).join("");
 
-  return `<header class="entete"><div class="mois-nav">
-      <button class="icone-btn" data-action="mois" data-n="-1" aria-label="Mois précédent">${ICONES.gauche}</button>
-      <h1>${nomMois(m)}</h1>
-      <button class="icone-btn" data-action="mois" data-n="1" aria-label="Mois suivant" ${enCours ? "disabled" : ""}>${ICONES.droite}</button>
-    </div></header>
+  return `<header class="entete-accueil">
+      <div class="segment" role="group" aria-label="Période">${segment}</div>
+      <div class="mois-nav">
+        ${parMois ? `<button class="icone-btn" data-action="mois" data-n="-1" aria-label="Mois précédent">${ICONES.gauche}</button>` : ""}
+        <div class="titre-periode"><h1>${esc(t.titre)}</h1>${t.plage ? `<p class="discret">${esc(t.plage)}</p>` : ""}</div>
+        ${parMois ? `<button class="icone-btn" data-action="mois" data-n="1" aria-label="Mois suivant" ${enCours ? "disabled" : ""}>${ICONES.droite}</button>` : ""}
+      </div>
+    </header>
 
-    <section class="etiquette-zone" aria-label="Solde de ${esc(nomCourt)}">
+    <section class="etiquette-zone" aria-label="${esc(t.libelle)}">
       <div class="etiquette ${etat.premierAffichage ? "entree" : ""}">
         <div class="etiquette-corps">
-          <span class="etiquette-libelle">Solde de ${esc(nomCourt)}</span>
+          <span class="etiquette-libelle">${esc(t.libelle)}</span>
           <span class="etiquette-montant">${prixSigne(b.solde)}</span>
           <dl class="etiquette-detail">
             <div><dt>Ventes</dt><dd>${prix(b.ventes)}</dd></div>
@@ -266,12 +306,15 @@ function vueAccueil() {
       </div>
     </section>
 
-    ${blocBudget(m, b, nomCourt)}
+    ${blocBudget(b)}
 
-    ${nv ? `<button class="bandeau" data-action="voir-a-verifier"><span class="pastille">À vérifier</span>
-      <span><strong>${pluriel(nv, "opération reçue", "opérations reçues")}</strong> par e‑mail</span><span>Voir</span></button>` : ""}
+    <section class="bloc">
+      <div class="bloc-tete"><h2>Par catégorie</h2>${ops.length ? `<span class="discret">${pluriel(ops.length, "opération", "opérations")}</span>` : ""}</div>
+      ${ops.length ? resumeCategories(ops)
+        : `<div class="vide"><strong>Aucune opération sur cette période</strong>Ajoute un achat ou une vente avec le bouton +. Les ventes et achats Vinted reçus par e-mail arrivent ici tout seuls.</div>`}
+    </section>
 
-    <section class="bloc"><h2>Six derniers mois</h2>${graphique(m)}</section>
+    <section class="bloc"><h2>Évolution</h2>${graphique()}</section>
 
     <section class="bloc">
       <div class="bloc-tete"><h2>Dressing Vinted</h2>
@@ -279,51 +322,113 @@ function vueAccueil() {
       ${chiffresDressing(true)}
     </section>
 
-    <section class="bloc">
-      <div class="bloc-tete"><h2>Ce mois-ci</h2>${b.nombre > 5 ? `<button class="btn-lien" data-action="vue" data-vue="operations">Tout voir</button>` : ""}</div>
-      ${b.nombre ? `<div class="liste">${opsDuMois(m).slice(0, 5).map(ligneOperation).join("")}</div>`
-        : `<div class="vide"><strong>Rien en ${esc(nomCourt)}</strong>Ajoute un achat ou une vente avec le bouton +. Les ventes et achats Vinted reçus par e-mail arrivent ici tout seuls.</div>`}
-    </section>`;
+    ${ops.length ? `<section class="bloc">
+      <div class="bloc-tete"><h2>Dernières opérations</h2>${ops.length > 5 ? `<button class="btn-lien" data-action="vue" data-vue="operations">Tout voir</button>` : ""}</div>
+      <div class="liste">${ops.slice(0, 5).map(ligneOperation).join("")}</div>
+    </section>` : ""}`;
 }
 
-function blocBudget(m, b, nomCourt) {
-  const bud = budgetDuMois(m);
-  if (!bud) return `<button class="btn-lien" data-action="budget">Fixer un budget pour ${esc(nomCourt)}</button>`;
+function blocBudget(b) {
+  const mois = moisDeLaPeriode();
+  const parMois = etat.periode === "mois";
+  const budgets = mois.map(budgetDuMois).filter(Boolean);
+  if (!budgets.length) {
+    return parMois ? `<button class="budget budget-vide" data-action="budget">Fixer un budget pour ce mois</button>` : "";
+  }
+  const total = somme(budgets, (x) => x.montant);
   const deduites = Boolean(etat.params?.ventes_deduites);
   const depense = b.achats - (deduites ? b.ventes : 0);
-  const reste = bud.montant - depense;
-  const p = bud.montant > 0 ? Math.min(100, Math.max(0, (depense / bud.montant) * 100)) : depense > 0 ? 100 : 0;
+  const reste = total - depense;
+  const p = total > 0 ? Math.min(100, Math.max(0, (depense / total) * 100)) : depense > 0 ? 100 : 0;
   const depasse = reste < 0;
-  return `<button class="budget ${depasse ? "depasse" : ""}" data-action="budget">
-    <span class="budget-libelle">Budget de ${esc(nomCourt)} : ${prix(bud.montant)}</span>
+  const libelle = parMois ? `Budget du mois : ${prix(total)}` : `Budget sur ${mois.length} mois : ${prix(total)}`;
+  const notes = [
+    deduites ? "Les ventes sont déduites des achats." : "",
+    !parMois && budgets.length < mois.length ? `Budget défini pour ${budgets.length} mois sur ${mois.length}.` : "",
+  ].filter(Boolean).join(" ");
+  const balise = parMois ? "button" : "div";
+  return `<${balise} class="budget ${depasse ? "depasse" : ""}" ${parMois ? 'data-action="budget"' : ""}>
+    <span class="budget-libelle">${libelle}</span>
     <span class="budget-ligne"><strong>${depasse ? `Dépassé de ${prix(-reste)}` : `${prix(reste)} restants`}</strong><span class="discret">${prix(Math.max(depense, 0))} dépensés</span></span>
     <span class="jauge" role="img" aria-label="${Math.round(p)} % du budget utilisé"><span class="jauge-rempli" style="--p:${p.toFixed(1)}%"></span></span>
-    ${deduites ? `<span class="budget-note">Les ventes sont déduites des achats.</span>` : ""}
-  </button>`;
+    ${notes ? `<span class="budget-note">${notes}</span>` : ""}
+  </${balise}>`;
 }
 
-function graphique(mFin) {
-  const mois = Array.from({ length: 6 }, (_, i) => decalerMois(mFin, i - 5));
+// Résumé par catégorie, dépliable en sous-catégories
+function regrouper(ops, cle) {
+  const groupes = new Map();
+  for (const o of ops) {
+    const nom = cle(o);
+    if (!groupes.has(nom)) groupes.set(nom, { nom, achats: 0, ventes: 0, nombre: 0, ops: [] });
+    const g = groupes.get(nom);
+    g[o.type === "vente" ? "ventes" : "achats"] += Number(o.montant) || 0;
+    g.nombre += 1;
+    g.ops.push(o);
+  }
+  return [...groupes.values()].sort((a, b) => (b.achats + b.ventes) - (a.achats + a.ventes) || a.nom.localeCompare(b.nom, "fr"));
+}
+
+function montantsGroupe(g) {
+  return `<span class="ligne-droite">
+    ${g.ventes ? `<span class="montant vente">+${prix(g.ventes)}</span>` : ""}
+    ${g.achats ? `<span class="montant achat">−${prix(g.achats)}</span>` : ""}
+    ${!g.ventes && !g.achats ? `<span class="montant">${prix(0)}</span>` : ""}
+  </span>`;
+}
+
+function barreGroupe(g, max) {
+  const v = (g.ventes / max) * 100, a = (g.achats / max) * 100;
+  return `<span class="barre" aria-hidden="true"><span class="barre-vente" style="width:${v.toFixed(1)}%"></span><span class="barre-achat" style="width:${a.toFixed(1)}%"></span></span>`;
+}
+
+function resumeCategories(ops) {
+  const categories = regrouper(ops, (o) => o.categorie || "Sans catégorie");
+  const max = Math.max(1, ...categories.map((g) => g.achats + g.ventes));
+  return `<div class="liste">${categories.map((g) => {
+    const sous = regrouper(g.ops, (o) => o.sous_categorie || "Sans sous-catégorie");
+    const depliable = g.nom !== "Sans catégorie" && !(sous.length === 1 && sous[0].nom === "Sans sous-catégorie");
+    const ouverte = depliable && etat.ouvertes.has(g.nom);
+    const tete = `<span class="ligne-txt"><span class="ligne-titre">${esc(g.nom)}</span>
+        <span class="ligne-meta">${pluriel(g.nombre, "opération", "opérations")}</span>${barreGroupe(g, max)}</span>
+      ${montantsGroupe(g)}`;
+    return `<div class="categorie ${ouverte ? "ouverte" : ""}">
+      ${depliable
+        ? `<button class="ligne" data-action="categorie" data-cat="${esc(g.nom)}" aria-expanded="${ouverte}">${tete}<span class="chevron" aria-hidden="true">${ICONES.droite}</span></button>`
+        : `<div class="ligne">${tete}<span class="chevron chevron-vide"></span></div>`}
+      ${ouverte ? `<div class="sous-liste">${sous.map((s) => `<div class="ligne ligne-sous">
+          <span class="ligne-txt"><span class="ligne-titre">${esc(s.nom)}</span>
+          <span class="ligne-meta">${pluriel(s.nombre, "opération", "opérations")}</span>${barreGroupe(s, max)}</span>
+          ${montantsGroupe(s)}<span class="chevron chevron-vide"></span></div>`).join("")}</div>` : ""}
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function graphique() {
+  const fin = etat.periode === "mois" ? etat.mois : moisCourant();
+  const n = etat.periode === "12" ? 12 : 6;
+  const mois = Array.from({ length: n }, (_, i) => decalerMois(fin, i - n + 1));
+  const dans = new Set(moisDeLaPeriode());
   const donnees = mois.map((m) => ({ m, ...bilan(m) }));
   const max = Math.max(1, ...donnees.flatMap((d) => [d.ventes, d.achats]));
-  const L = 320, H = 132, base = 108, haut = 92, pas = L / 6, lb = 14;
+  const L = 320, H = 132, base = 108, haut = 92, pas = L / n;
+  const lb = Math.min(14, pas * 0.32), police = n > 6 ? 10 : 12;
   const barres = donnees.map((d, i) => {
     const x = i * pas + pas / 2;
     const hv = (d.ventes / max) * haut, ha = (d.achats / max) * haut;
-    const courant = d.m === mFin;
-    return `<g><title>${esc(nomMois(d.m))} : ventes ${prix(d.ventes)}, achats ${prix(d.achats)}</title>
-      <rect x="${(x - lb - 1).toFixed(1)}" y="${(base - hv).toFixed(1)}" width="${lb}" height="${Math.max(hv, d.ventes ? 2 : 0).toFixed(1)}" rx="3" fill="var(--vente)"/>
-      <rect x="${(x + 1).toFixed(1)}" y="${(base - ha).toFixed(1)}" width="${lb}" height="${Math.max(ha, d.achats ? 2 : 0).toFixed(1)}" rx="3" fill="var(--achat)"/>
-      <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="${courant ? "var(--encre)" : "var(--encre-2)"}" font-weight="${courant ? 700 : 400}">${esc(nomMois(d.m, true).replace(".", ""))}</text></g>`;
+    const actif = dans.has(d.m);
+    return `<g opacity="${actif ? 1 : 0.35}"><title>${esc(nomMois(d.m))} : ventes ${prix(d.ventes)}, achats ${prix(d.achats)}</title>
+      <rect x="${(x - lb - 1).toFixed(1)}" y="${(base - hv).toFixed(1)}" width="${lb.toFixed(1)}" height="${Math.max(hv, d.ventes ? 2 : 0).toFixed(1)}" rx="3" fill="var(--vente)"/>
+      <rect x="${(x + 1).toFixed(1)}" y="${(base - ha).toFixed(1)}" width="${lb.toFixed(1)}" height="${Math.max(ha, d.achats ? 2 : 0).toFixed(1)}" rx="3" fill="var(--achat)"/>
+      <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${police}" fill="var(--encre)" font-weight="${actif ? 650 : 400}">${esc(nomMois(d.m, true).replace(".", ""))}</text></g>`;
   }).join("");
-  return `<div class="graphique"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="Ventes et achats des six derniers mois">
+  return `<div class="graphique"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="Ventes et achats par mois">
       <line x1="0" x2="${L}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="var(--trait)"/>${barres}</svg>
     <div class="legende"><span class="l-vente">Ventes</span><span class="l-achat">Achats</span><span style="margin-left:auto">max ${prix(max)}</span></div></div>`;
 }
 
 function chiffresDressing(lien) {
   const en = enLigne();
-  const vues = en.some((a) => a.vues != null) ? somme(en, (a) => a.vues) : null;
   const contenu = `
     <span><span class="chiffre-val">${en.length}</span><span class="chiffre-lib">en ligne</span></span>
     <span><span class="chiffre-val">${euros.format(somme(en, (a) => a.prix)).replace(/,00/, "")}</span><span class="chiffre-lib">valeur affichée</span></span>
@@ -331,33 +436,33 @@ function chiffresDressing(lien) {
   return lien ? `<button class="chiffres" data-action="vue" data-vue="dressing" aria-label="Voir le dressing">${contenu}</button>` : `<div class="chiffres">${contenu}</div>`;
 }
 
+function titreOperation(o) {
+  return o.sous_categorie || o.categorie || o.article || (o.type === "vente" ? "Vente" : "Achat");
+}
+
 function ligneOperation(o) {
-  const titre = o.article || (o.type === "vente" ? "Vente" : "Achat") + (o.site ? " " + o.site : "");
-  const meta = [o.site, o.marque, dateCourte(o.date)].filter(Boolean).join(", ");
+  const meta = [o.marque, dateCourte(o.date)].filter(Boolean).join(", ");
   return `<button class="ligne" data-action="editer" data-id="${esc(o.id)}">
-    <span class="ligne-txt"><span class="ligne-titre">${esc(titre)}</span><span class="ligne-meta">${esc(meta)}</span></span>
-    <span class="ligne-droite"><span class="montant ${o.type}">${o.type === "vente" ? "+" : "−"}${prix(o.montant)}</span>
-    ${o.statut === "a_verifier" ? '<span class="pastille">À vérifier</span>' : ""}</span>
+    <span class="ligne-txt"><span class="ligne-titre">${esc(titreOperation(o))}</span><span class="ligne-meta">${esc(meta)}</span></span>
+    <span class="ligne-droite"><span class="montant ${o.type}">${o.type === "vente" ? "+" : "−"}${prix(o.montant)}</span></span>
   </button>`;
 }
 
 // ----- Opérations
 
 function vueOperations() {
-  const nv = aVerifier().length;
   const f = (id, lib) => `<button data-action="filtre" data-filtre="${id}" aria-pressed="${etat.filtre === id}">${lib}</button>`;
   return `<header class="entete"><h1>Opérations</h1></header>
-    <div class="segment" role="group" aria-label="Filtrer">${f("tout", "Tout")}${f("achat", "Achats")}${f("vente", "Ventes")}${f("a_verifier", `À vérifier${nv ? ` (${nv})` : ""}`)}</div>
-    <input class="recherche" type="search" id="recherche" placeholder="Rechercher un article, une marque, un site" value="${esc(etat.recherche)}" aria-label="Rechercher">
+    <div class="segment" role="group" aria-label="Filtrer">${f("tout", "Tout")}${f("achat", "Achats")}${f("vente", "Ventes")}</div>
+    <input class="recherche" type="search" id="recherche" placeholder="Rechercher une catégorie, une marque" value="${esc(etat.recherche)}" aria-label="Rechercher">
     <div id="liste-ops">${listeOperations()}</div>`;
 }
 
 function listeOperations() {
   const q = normaliser(etat.recherche);
   const liste = etat.ops.filter((o) => {
-    if (etat.filtre === "a_verifier" && o.statut !== "a_verifier") return false;
     if ((etat.filtre === "achat" || etat.filtre === "vente") && o.type !== etat.filtre) return false;
-    if (q && !normaliser([o.article, o.marque, o.site, o.categorie, o.notes].join(" ")).includes(q)) return false;
+    if (q && !normaliser([o.categorie, o.sous_categorie, o.marque, o.article, o.notes].join(" ")).includes(q)) return false;
     return true;
   });
   if (!liste.length) {
@@ -546,7 +651,7 @@ function vueReglages() {
 
   <section class="carte">
     <h3>E-mails Vinted depuis Outlook</h3>
-    <p>Outlook transfère tes e-mails Vinted vers une adresse de réception gratuite (CloudMailin), qui les envoie à l’app. Ventes et achats y arrivent « à vérifier ».</p>
+    <p>Outlook transfère tes e-mails Vinted vers une adresse de réception gratuite (CloudMailin), qui les envoie à l’app. Les ventes et achats y sont ajoutés automatiquement.</p>
     <ol class="etapes">
       <li>Crée un compte gratuit sur cloudmailin.com et une nouvelle adresse.</li>
       <li>Comme URL de destination, colle l’adresse ci-dessous, format « JSON (Normalized) ».</li>
@@ -591,35 +696,67 @@ function ouvrirFeuille(titre, corps) {
 const fermerFeuille = () => feuille.open && feuille.close();
 feuille.addEventListener("close", () => { feuille.innerHTML = ""; });
 
+function optionsMarques(valeur) {
+  const autre = valeur && !MARQUES.includes(valeur);
+  return `<option value="">Choisir</option>` +
+    MARQUES.map((m) => `<option ${m === valeur ? "selected" : ""}>${esc(m)}</option>`).join("") +
+    `<option value="__autre" ${autre ? "selected" : ""}>Autre</option>`;
+}
+
+function optionsCategories(valeur) {
+  const inconnue = valeur && !(valeur in TAXONOMIE) ? `<option selected>${esc(valeur)}</option>` : "";
+  return `<option value="">Choisir</option>` +
+    Object.keys(TAXONOMIE).map((c) => `<option ${c === valeur ? "selected" : ""}>${esc(c)}</option>`).join("") + inconnue;
+}
+
+function optionsSous(categorie, valeur) {
+  const liste = TAXONOMIE[categorie] ?? [];
+  const inconnue = valeur && !liste.includes(valeur) ? `<option selected>${esc(valeur)}</option>` : "";
+  return `<option value="">Non précisée</option>` +
+    liste.map((s) => `<option ${s === valeur ? "selected" : ""}>${esc(s)}</option>`).join("") + inconnue;
+}
+
 function feuilleOperation(op, annonce = null) {
   const nouveau = !op.id;
   const type = op.type ?? "achat";
   const correspondance = annonce ? trouverVenteExistante(annonce) : null;
-  const sites = SITES.map((s) => `<option value="${esc(s)}" ${s === (op.site ?? "Vinted") ? "selected" : ""}>${esc(s)}</option>`).join("");
-  const autreSite = op.site && !SITES.includes(op.site) ? `<option value="${esc(op.site)}" selected>${esc(op.site)}</option>` : "";
-  const cats = `<option value="">Aucune</option>` + CATEGORIES.map((c) => `<option ${c === op.categorie ? "selected" : ""}>${esc(c)}</option>`).join("");
-  const libelle = nouveau ? (type === "vente" ? "Ajouter la vente" : "Ajouter l’achat") : op.statut === "a_verifier" ? "Valider" : "Enregistrer";
+  const autreMarque = op.marque && !MARQUES.includes(op.marque);
+  const aSous = (TAXONOMIE[op.categorie]?.length ?? 0) > 0 || Boolean(op.sous_categorie);
+  const libelle = nouveau ? (type === "vente" ? "Ajouter la vente" : "Ajouter l’achat") : "Enregistrer";
+  const info = [
+    op.origine === "email" ? "Reçue par e-mail Vinted : vérifie le montant." : "",
+    op.article ? `Article Vinted : ${op.article}` : "",
+  ].filter(Boolean);
 
-  ouvrirFeuille(nouveau ? (annonce ? "Enregistrer la vente" : "Nouvelle opération") : "Modifier", `
-    <form id="form-op" data-id="${esc(op.id ?? "")}" data-annonce="${annonce ? esc(annonce.vinted_id) : ""}" novalidate>
-      ${op.statut === "a_verifier" ? `<p class="note" style="margin:0 0 14px"><span class="pastille">À vérifier</span> Créée depuis un e-mail Vinted. Vérifie le montant et l’article, puis valide.</p>` : ""}
-      ${correspondance ? `<div class="bandeau" style="margin-top:0"><span>Une vente proche existe déjà : <strong>${esc(correspondance.article ?? "")}</strong>, ${prix(correspondance.montant)}, ${dateCourte(correspondance.date)}</span></div>
-        <div class="rangee"><button class="btn btn-petit" type="button" data-action="lier-existante" data-op="${esc(correspondance.id)}" data-annonce="${esc(annonce.vinted_id)}">Lier à cette vente</button></div>` : ""}
-      <div class="type-choix" role="radiogroup" aria-label="Type" style="margin-top:${correspondance ? "14px" : "0"}">
+  ouvrirFeuille(nouveau ? (annonce ? "Enregistrer la vente" : "Nouvelle opération") : "Modifier l’opération", `
+    <form id="form-op" data-id="${esc(op.id ?? "")}" data-annonce="${annonce ? esc(annonce.vinted_id) : ""}"
+      data-site="${esc(op.site ?? "")}" data-article="${esc(op.article ?? "")}" novalidate>
+      ${correspondance ? `<div class="encart">Une vente proche existe déjà : <strong>${esc(titreOperation(correspondance))}</strong>, ${prix(correspondance.montant)}, ${dateCourte(correspondance.date)}
+        <button class="btn btn-petit" type="button" data-action="lier-existante" data-op="${esc(correspondance.id)}" data-annonce="${esc(annonce.vinted_id)}">Lier à cette vente</button></div>` : ""}
+
+      <div class="segment segment-type" role="radiogroup" aria-label="Type d’opération">
         <label><input type="radio" name="type" value="achat" ${type === "achat" ? "checked" : ""}><span>Achat</span></label>
         <label><input type="radio" name="type" value="vente" ${type === "vente" ? "checked" : ""}><span>Vente</span></label>
       </div>
-      <label class="champ champ-montant">Montant<input name="montant" inputmode="decimal" autocomplete="off" required value="${op.montant != null ? esc(String(op.montant).replace(".", ",")) : ""}" placeholder="0,00"></label>
-      <div class="duo">
-        <label class="champ">Date<input type="date" name="date" required value="${esc(op.date ?? aujourdhui())}"></label>
-        <label class="champ">Site<select name="site">${sites}${autreSite}</select></label>
+
+      <label class="carte-montant"><span class="carte-montant-lib">Montant</span>
+        <span class="carte-montant-saisie"><input name="montant" inputmode="decimal" autocomplete="off" required
+          value="${op.montant != null ? esc(String(op.montant).replace(".", ",")) : ""}" placeholder="0,00"><span aria-hidden="true">€</span></span></label>
+
+      <div class="groupe">
+        <label class="rangee-champ"><span>Date</span><input type="date" name="date" required value="${esc(op.date ?? aujourdhui())}"></label>
+        <label class="rangee-champ"><span>Marque</span><select name="marque">${optionsMarques(op.marque ?? "")}</select></label>
+        <label class="rangee-champ" id="ligne-autre-marque" ${autreMarque ? "" : "hidden"}><span>Nom de la marque</span>
+          <input name="marque_autre" autocomplete="off" placeholder="Écrire la marque" value="${autreMarque ? esc(op.marque) : ""}"></label>
+        <label class="rangee-champ"><span>Catégorie</span><select name="categorie">${optionsCategories(op.categorie ?? "")}</select></label>
+        <label class="rangee-champ" id="ligne-sous" ${aSous ? "" : "hidden"}><span>Sous-catégorie</span>
+          <select name="sous_categorie">${optionsSous(op.categorie, op.sous_categorie ?? "")}</select></label>
       </div>
-      <label class="champ">Article<input name="article" autocomplete="off" value="${esc(op.article ?? "")}" placeholder="Robe fleurie, jean 501…"></label>
-      <div class="duo">
-        <label class="champ">Marque<input name="marque" autocomplete="off" value="${esc(op.marque ?? "")}"></label>
-        <label class="champ">Catégorie<select name="categorie">${cats}</select></label>
-      </div>
-      <label class="champ">Notes<textarea name="notes">${esc(op.notes ?? "")}</textarea></label>
+
+      <div class="groupe"><label class="sr" for="op-notes">Notes</label>
+        <textarea id="op-notes" name="notes" class="groupe-notes" placeholder="Notes (facultatif)">${esc(op.notes ?? "")}</textarea></div>
+
+      ${info.length ? `<p class="note">${info.map(esc).join("<br>")}</p>` : ""}
       <p class="erreur" id="op-erreur" role="alert"></p>
       <div class="feuille-actions">
         <button class="btn btn-principal btn-large" type="submit">${libelle}</button>
@@ -643,7 +780,9 @@ function feuilleBudget() {
   const bud = budgetDuMois(m);
   ouvrirFeuille(`Budget de ${nomMois(m).toLowerCase()}`, `
     <form id="form-budget-mois" novalidate>
-      <label class="champ champ-montant">Montant<input name="montant" inputmode="decimal" value="${bud ? esc(String(bud.montant).replace(".", ",")) : ""}" placeholder="0,00"></label>
+      <label class="carte-montant"><span class="carte-montant-lib">Montant du budget</span>
+        <span class="carte-montant-saisie"><input name="montant" inputmode="decimal" autocomplete="off"
+          value="${bud ? esc(String(bud.montant).replace(".", ",")) : ""}" placeholder="0,00"><span aria-hidden="true">€</span></span></label>
       <p class="note">${etat.params?.budget_defaut != null ? `Budget par défaut : ${prix(etat.params.budget_defaut)} (modifiable dans Réglages).` : "Aucun budget par défaut : tu peux en fixer un dans Réglages."}</p>
       <p class="erreur" id="budget-erreur" role="alert"></p>
       <div class="feuille-actions">
@@ -704,10 +843,19 @@ const actions = {
     etat.mois = suivant;
     rendre();
   },
-  "voir-a-verifier": () => { etat.filtre = "a_verifier"; changerVue("operations"); },
+  periode: (el) => {
+    etat.periode = el.dataset.periode;
+    if (etat.periode !== "mois") etat.mois = moisCourant();
+    rendre();
+  },
+  categorie: (el) => {
+    const nom = el.dataset.cat;
+    if (etat.ouvertes.has(nom)) etat.ouvertes.delete(nom); else etat.ouvertes.add(nom);
+    rendre();
+  },
   filtre: (el) => { etat.filtre = el.dataset.filtre; rendre(); },
   "filtre-dressing": (el) => { etat.filtreDressing = el.dataset.filtre; rendre(); },
-  nouvelle: () => feuilleOperation({ type: "achat", site: "Vinted" }),
+  nouvelle: () => feuilleOperation({ type: "achat" }),
   editer: (el) => {
     const op = etat.ops.find((o) => o.id === el.dataset.id);
     if (op) feuilleOperation(op);
@@ -779,7 +927,7 @@ const actions = {
     } catch (e) { toast(traduire(e).message); }
   },
   export: async () => {
-    const entetes = ["date", "type", "montant", "site", "article", "marque", "categorie", "statut", "origine", "notes"];
+    const entetes = ["date", "type", "montant", "marque", "categorie", "sous_categorie", "article", "site", "origine", "notes"];
     const cellule = (v) => {
       const s = String(v ?? "");
       return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -824,11 +972,23 @@ feuille.addEventListener("click", (e) => {
   surClic(e);
 });
 
-// Changement de type dans le formulaire : met à jour le libellé du bouton
+// Formulaire d'opération : libellé du bouton, marque « Autre », sous-catégories
 feuille.addEventListener("change", (e) => {
   const form = e.target.closest("#form-op");
-  if (!form || e.target.name !== "type" || form.dataset.id) return;
-  form.querySelector('button[type="submit"]').textContent = e.target.value === "vente" ? "Ajouter la vente" : "Ajouter l’achat";
+  if (!form) return;
+  const champ = e.target.name;
+  if (champ === "type" && !form.dataset.id) {
+    form.querySelector('button[type="submit"]').textContent = e.target.value === "vente" ? "Ajouter la vente" : "Ajouter l’achat";
+  }
+  if (champ === "marque") {
+    const ligne = form.querySelector("#ligne-autre-marque");
+    ligne.hidden = e.target.value !== "__autre";
+    if (!ligne.hidden) ligne.querySelector("input").focus();
+  }
+  if (champ === "categorie") {
+    form.querySelector('[name="sous_categorie"]').innerHTML = optionsSous(e.target.value, "");
+    form.querySelector("#ligne-sous").hidden = !(TAXONOMIE[e.target.value]?.length);
+  }
 });
 
 app.addEventListener("input", (e) => {
@@ -873,19 +1033,27 @@ async function soumettre(e) {
         const date = String(d.get("date"));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Indique une date.");
         const texte = (k) => String(d.get(k) ?? "").trim() || null;
+        const choixMarque = texte("marque");
+        const marque = choixMarque === "__autre" ? texte("marque_autre") : choixMarque;
+        if (choixMarque === "__autre" && !marque) throw new Error("Écris le nom de la marque, ou choisis-en une dans la liste.");
+        const categorie = texte("categorie");
         const op = {
-          type: d.get("type"), montant, date, site: texte("site") ?? "Vinted",
-          article: texte("article"), marque: texte("marque"), categorie: texte("categorie"), notes: texte("notes"),
+          type: d.get("type"), montant, date, marque, categorie,
+          sous_categorie: categorie && !form.querySelector("#ligne-sous").hidden ? texte("sous_categorie") : null,
+          notes: texte("notes"),
         };
         if (form.dataset.id) {
           op.id = form.dataset.id;
           op.statut = "valide";
+        } else {
+          op.site = form.dataset.site || null;
+          op.article = form.dataset.article || null;
         }
         const enregistree = await api.enregistrerOperation(op);
         if (form.dataset.annonce) await api.lierAnnonce(form.dataset.annonce, enregistree.id);
         fermerFeuille();
         toast(form.dataset.id ? "Opération enregistrée" : op.type === "vente" ? "Vente ajoutée" : "Achat ajouté");
-        if (op.date.slice(0, 7) !== etat.mois && !form.dataset.id) etat.mois = op.date.slice(0, 7) <= moisCourant() ? op.date.slice(0, 7) : etat.mois;
+        if (!form.dataset.id && etat.periode === "mois" && op.date.slice(0, 7) <= moisCourant()) etat.mois = op.date.slice(0, 7);
         await recharger();
         return;
       }
