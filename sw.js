@@ -1,9 +1,9 @@
 // Service worker : l'app s'ouvre même hors connexion (dernière version en cache).
-const VERSION = "suivi-mode-v1";
+const VERSION = "suivi-mode-v2";
 const FICHIERS = [
-  "./", "./index.html", "./styles.css", "./app.js", "./vendor/supabase.js",
-  "./fonts/bricolage.woff2", "./manifest.webmanifest",
-  "./icons/icon-192.png", "./icons/apple-touch-icon.png", "./icons/favicon.png",
+  "./", "./index.html", "./styles.css?v=2", "./app.js?v=2", "./supabase.js?v=2",
+  "./bricolage.woff2", "./manifest.webmanifest",
+  "./icon-192.png", "./apple-touch-icon.png", "./favicon.png",
 ];
 
 self.addEventListener("install", (e) => {

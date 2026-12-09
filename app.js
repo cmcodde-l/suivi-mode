@@ -137,7 +137,7 @@ function apiSupabase() {
   };
 }
 
-const api = window.SUIVI_DEMO_API ?? apiSupabase();
+const api = window.SUIVI_DEMO_API ?? (window.supabase ? apiSupabase() : null);
 
 // ---------------------------------------------------------------- État
 
@@ -944,6 +944,10 @@ feuille.addEventListener("submit", soumettre);
 // ---------------------------------------------------------------- Démarrage
 
 async function demarrer() {
+  if (!api) {
+    app.innerHTML = `<p class="chargement">Un fichier de l’app est introuvable (supabase.js).<br>Vérifie qu’il est bien en ligne à côté d’index.html, puis recharge la page.</p>`;
+    return;
+  }
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
