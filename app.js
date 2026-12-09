@@ -570,10 +570,23 @@ function devinerDepuisLien(url) {
   const u = new URL(url);
   const hote = u.hostname.replace(/^www\d?\./, "");
   const marque = Object.entries(DOMAINES_MARQUES).find(([d]) => hote === d || hote.endsWith("." + d))?.[1] ?? null;
-  let segment = "";
-  try { segment = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? ""); } catch { /* adresse mal encodée */ }
-  segment = segment.replace(/\.(html?|php|aspx?)$/i, "").replace(/[-_+]p?\d{5,}.*$/i, "").replace(/[-_+]+/g, " ").replace(/\b\d{4,}\b/g, "").trim();
-  const titre = segment.length >= 4 && /[a-z]{3}/i.test(segment) ? segment.charAt(0).toUpperCase() + segment.slice(1) : null;
+  let segments = [];
+  try { segments = u.pathname.split("/").filter(Boolean).map((x) => decodeURIComponent(x)); } catch { /* adresse mal encodée */ }
+  const propre = (x) => String(x ?? "").replace(/\.(html?|php|aspx?)$/i, "").replace(/[-_+]p?\d{5,}.*$/i, "")
+    .replace(/[-_+]+/g, " ").replace(/\b\d{4,}\b/g, "").replace(/\s+/g, " ").trim();
+  const lisible = (x) => x.length >= 4 && /[a-z]{3}/i.test(x);
+  // Adresse du type …/product/<nom>/<couleur> : le nom suit « product », la couleur vient après
+  const i = segments.findIndex((x) => /^(products?|produits?|p|articles?|items?)$/i.test(x));
+  let titre = null;
+  if (i >= 0 && segments[i + 1] && lisible(propre(segments[i + 1]))) {
+    titre = propre(segments[i + 1]);
+    const variante = propre(segments[i + 2]);
+    if (lisible(variante) && variante.split(" ").length <= 3) titre += ` (${variante})`;
+  } else {
+    const dernier = propre(segments[segments.length - 1]);
+    if (lisible(dernier)) titre = dernier;
+  }
+  if (titre) titre = titre.charAt(0).toUpperCase() + titre.slice(1);
   return { marque, titre, site: hote };
 }
 
@@ -604,6 +617,7 @@ const MOTS_CATEGORIES = [
   [/\bballerines?\b|\bballet flats?\b|\bmary ?janes?\b/, "Chaussures", "Ballerines"],
   [/\bmocassins?\b|\bloafers?\b|\bderbies\b|\bderbys?\b/, "Chaussures", "Mocassins"],
   [/\bchaussures?\b|\bshoes?\b/, "Chaussures", null, true],
+  [/\bnew balance\b|\bveja\b|\bnike\b|\badidas\b|\bconverse\b|\bvans\b|\basics\b|\bsaucony\b|\bsalomon\b/, "Chaussures", "Baskets", true],
   [/\bsacs? a dos\b|\bbackpacks?\b/, "Sacs", "Sacs à dos"],
   [/\bbandouliere\b|\bcrossbody\b/, "Sacs", "Sacs bandoulière"],
   [/\bcabas\b|\btote( bags?)?\b|\btotes\b/, "Sacs", "Cabas"],
@@ -1338,7 +1352,12 @@ async function soumettre(e) {
         bouton.textContent = "Récupérer l’article";
         const souhait = preparerSouhait(lu?.ok ? lu : {}, url);
         const infos = [];
-        if (!lu?.ok) infos.push(`${lu?.erreur ?? "Lecture impossible."} Complète les informations à la main.`);
+        if (!lu?.ok) {
+          const nomSite = souhait.marque ?? souhait.site ?? "Ce site";
+          infos.push(lu?.statut === 403 || lu?.statut === 401 || lu?.statut === 429
+            ? `${nomSite} bloque la lecture automatique de ses pages. La marque et le titre viennent du lien : vérifie-les et ajoute le prix.`
+            : `${lu?.erreur ?? "Lecture impossible."} Complète les informations à la main.`);
+        }
         else if (lu.devise && lu.devise.toUpperCase() !== "EUR") infos.push(`Prix affiché en ${lu.devise} : indique-le en euros.`);
         form.reset();
         erreur("lien-erreur", "");
