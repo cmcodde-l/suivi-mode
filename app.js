@@ -759,7 +759,7 @@ function vueReglages() {
     <h3>Importer un historique</h3>
     <p>Ajoute d’un coup des achats et ventes passés depuis un fichier CSV ou Excel (.xlsx). Tu choisis ensuite quelle colonne correspond à la date, au montant, à la marque… Les lignes déjà présentes dans l’app sont ignorées.</p>
     <div class="rangee">
-      <label class="btn btn-petit btn-principal">Choisir un fichier<input type="file" id="fichier-import" class="sr" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+      <button class="btn btn-petit btn-principal" type="button" data-action="choisir-fichier">Choisir un fichier</button>
       <button class="btn btn-petit" data-action="modele">Télécharger le modèle</button>
     </div>
     <p class="note">Le modèle contient les colonnes attendues et deux exemples : remplis-le dans Excel, Numbers ou Google Sheets, puis importe-le. Un fichier exporté depuis l’app peut aussi être réimporté.</p>
@@ -1197,6 +1197,7 @@ async function copier(texte) {
 }
 
 const actions = {
+  "choisir-fichier": () => entreeFichier.click(),
   vue: (el) => { fermerFeuille(); changerVue(el.dataset.vue, el.dataset.ancre); },
   copier: (el) => copier(el.dataset.texte),
   regenerer: async (el) => {
@@ -1350,10 +1351,17 @@ app.addEventListener("input", (e) => {
   document.getElementById("liste-ops").innerHTML = listeOperations();
 });
 
-app.addEventListener("change", async (e) => {
-  if (e.target.id !== "fichier-import") return;
-  const fichier = e.target.files?.[0];
-  e.target.value = "";
+// Sélecteur de fichier placé hors de l'écran redessiné : au retour du sélecteur d'iOS, l'app se
+// rafraîchit ; un champ pris dans ce rafraîchissement perdait le fichier choisi.
+const entreeFichier = Object.assign(document.createElement("input"), {
+  type: "file", id: "fichier-import", className: "sr", tabIndex: -1,
+  accept: ".csv,.txt,.xlsx,text/csv,text/comma-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+});
+entreeFichier.setAttribute("aria-hidden", "true");
+document.body.appendChild(entreeFichier);
+entreeFichier.addEventListener("change", async () => {
+  const fichier = entreeFichier.files?.[0];
+  entreeFichier.value = "";
   if (!fichier) return;
   try {
     ouvrirImport(fichier.name, await lireFichier(fichier));
