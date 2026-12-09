@@ -680,6 +680,9 @@ function preparerSouhait(lu, url) {
 function codeFavoriWishlist(jeton) {
   const src = String.raw`(async()=>{
 const T="__T__",U="__U__";
+if(!/^https?:$/.test(location.protocol)){alert("Suivi mode : ouvre d'abord la page d'un article, puis touche le favori.");return;}
+const bulle=(t,duree)=>{let b=document.getElementById("suivi-mode-bulle");if(!b){b=document.createElement("div");b.id="suivi-mode-bulle";b.onclick=()=>b.remove();document.documentElement.appendChild(b);}b.textContent=t;b.style.cssText="position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 12px);z-index:2147483647;background:#1D2433;color:#fff;padding:16px 18px;border-radius:16px;font:600 16px/1.4 -apple-system,system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.45);text-align:center;transform:none;opacity:1";clearTimeout(b._t);if(duree)b._t=setTimeout(()=>b.remove(),duree);};
+bulle("Ajout à ta wishlist…",0);
 const q=s=>document.querySelector(s);
 const m=n=>{const e=q('meta[property="'+n+'"],meta[name="'+n+'"],meta[itemprop="'+n+'"]');return e?e.getAttribute("content"):null;};
 let p=null,fil=null;
@@ -696,9 +699,11 @@ if(!prix){for(const e of document.querySelectorAll('[class*="price" i],[data-tes
 const h1=q("h1");
 const d={url:location.href.split("#")[0],titre:(p&&p.name)||m("og:title")||(h1&&h1.textContent.trim())||document.title,marque:nom(p&&p.brand)||m("product:brand")||m("og:brand"),prix:prix==null?null:String(prix),devise:(o&&o.priceCurrency)||m("product:price:currency")||m("og:price:currency"),image:img(p&&p.image)||m("og:image"),categorie:(p&&typeof p.category==="string"&&p.category)||fil,site:m("og:site_name")||location.hostname};
 if(d.image){try{d.image=new URL(d.image,location.href).href;}catch(e){d.image=null;}}
-const bulle=t=>{const b=document.createElement("div");b.textContent=t;b.style.cssText="position:fixed;left:12px;right:12px;bottom:24px;z-index:2147483647;background:#1D2433;color:#fff;padding:14px 16px;border-radius:14px;font:600 15px/1.35 -apple-system,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35);text-align:center";(document.body||document.documentElement).appendChild(b);setTimeout(()=>b.remove(),4000);};
-try{const r=await fetch(U,{method:"POST",headers:{"content-type":"application/json","x-ingest-token":T},body:JSON.stringify(d)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.erreur||("HTTP "+r.status));bulle((j.doublon?"Déjà dans ta wishlist, mis à jour : ":"Ajouté à ta wishlist : ")+j.titre+(j.prix!=null?", "+String(j.prix).replace(".",",")+" €":""));}
-catch(e){if(e&&/^Clé/.test(e.message||"")){alert("Suivi mode : "+e.message);return;}const s=btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");location.href=U+"?t="+T+"&d="+s;}
+let j=null;
+try{const r=await fetch(U,{method:"POST",headers:{"content-type":"application/json","x-ingest-token":T},body:JSON.stringify(d)});j=await r.json();}
+catch(e){const s=btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");location.href=U+"?t="+T+"&d="+s;return;}
+if(!j||!j.ok){const b=document.getElementById("suivi-mode-bulle");if(b)b.remove();alert("Suivi mode : "+((j&&j.erreur)||"ajout impossible, réessaie."));return;}
+bulle("✓ "+(j.doublon?"Déjà dans ta wishlist, mis à jour":"Ajouté à ta wishlist")+" : "+j.titre+(j.prix!=null?", "+String(j.prix).replace(".",",")+" €":""),5000);
 })();`;
   const code = src.replace("__T__", jeton).replace("__U__", `${CONFIG.url}/functions/v1/wishlist-ajout`).replace(/\n/g, "");
   return "javascript:" + encodeURIComponent(code);
