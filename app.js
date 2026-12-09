@@ -1149,6 +1149,17 @@ function changerVue(vue, ancre) {
   etat.vueChangee = true;
   rendre();
   if (ancre) document.getElementById(ancre)?.scrollIntoView({ block: "start" });
+  if (vue === "wishlist") actualiserWishlist();
+}
+
+// Les articles envoyés par le favori Safari arrivent côté serveur : on relit la liste
+async function actualiserWishlist() {
+  try {
+    const liste = await api.wishlist();
+    const avant = etat.wishlist.map((w) => w.id + w.updated_at).join();
+    etat.wishlist = liste;
+    if (etat.vue === "wishlist" && !feuille.open && liste.map((w) => w.id + w.updated_at).join() !== avant) rendre();
+  } catch { /* hors connexion : on garde la liste affichée */ }
 }
 
 async function copier(texte) {
@@ -1543,11 +1554,16 @@ async function demarrer() {
     toast(traduire(e).message);
   }
   rendre();
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
+  let dernierRetour = 0;
+  const auRetour = () => {
+    if (document.visibilityState !== "visible" || Date.now() - dernierRetour < 2000) return;
+    dernierRetour = Date.now();
     navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
     if (etat.session && !feuille.open) recharger();
-  });
+  };
+  document.addEventListener("visibilitychange", auRetour);
+  window.addEventListener("pageshow", auRetour);
+  window.addEventListener("focus", auRetour);
 }
 
 demarrer();
