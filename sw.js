@@ -1,7 +1,7 @@
 // Service worker : l'app s'ouvre même hors connexion (dernière version en cache).
-const VERSION = "suivi-mode-v12";
+const VERSION = "suivi-mode-v13";
 const FICHIERS = [
-  "./", "./index.html", "./styles.css?v=12", "./app.js?v=12", "./supabase.js?v=12",
+  "./", "./index.html", "./styles.css?v=13", "./app.js?v=13", "./supabase.js?v=13",
   "./bricolage.woff2", "./manifest.webmanifest",
   "./icon-192.png", "./apple-touch-icon.png", "./favicon.png",
 ];

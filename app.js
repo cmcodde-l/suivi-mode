@@ -714,15 +714,16 @@ function vueReglages() {
     <p>Un raccourci sur ton iPhone ouvre chaque jour les pages de ta wishlist, comme tu le ferais, et envoie le prix et le stock à l’app. Ça marche aussi pour les sites qui refusent la lecture depuis le serveur, comme Sézane. Plus besoin de repasser par Safari.</p>
     <p class="statut-raccourci ${p.releve_le ? "actif" : ""}">${p.releve_le ? `Dernier passage du raccourci : ${quand(p.releve_le)}.` : "Raccourci pas encore installé."}</p>
     <h4>Créer le raccourci (une seule fois)</h4>
+    <p class="note">Pour ajouter une action, touche la barre « Rechercher des actions » en bas de l’écran, tape son nom puis touche-la.</p>
     <ol class="etapes">
       <li>Touche « Copier l’adresse du raccourci » ci-dessous.</li>
       <li>Ouvre l’app Raccourcis, touche + et nomme le raccourci « Suivi wishlist ».</li>
-      <li>Ajoute l’action « Obtenir le contenu de l’URL » et colle l’adresse à la place de « URL ».</li>
-      <li>Ajoute « Diviser le texte » : « Contenu de l’URL » par « Nouvelles lignes ».</li>
-      <li>Ajoute « Répéter avec chaque » sur « Texte divisé ». Dans la boucle, ajoute deux actions :
+      <li>Ajoute « Obtenir le contenu de l’URL » et colle l’adresse à la place de « URL ».</li>
+      <li>Ajoute « Répéter avec chaque » : il se remplit tout seul avec « Contenu de l’URL ». Deux blocs apparaissent, « Répéter avec chaque élément » et « Fin de la répétition ».</li>
+      <li>Entre ces deux blocs, ajoute deux actions (si une action arrive sous « Fin de la répétition », fais-la glisser au-dessus) :
         <ul>
-          <li>« Obtenir le contenu de l’URL », avec « Élément répété » comme URL ;</li>
-          <li>« Obtenir le contenu de l’URL », avec l’adresse copiée. Touche « Afficher plus » : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Élément répété », puis corps de la requête « Fichier » avec « Contenu de l’URL » (celui de l’action juste au-dessus).</li>
+          <li>« Obtenir le contenu de l’URL », avec « Élément répété » comme URL ;</li>
+          <li>« Obtenir le contenu de l’URL », avec l’adresse copiée. Touche la flèche ›  : méthode « POST », ajoute un en-tête <code>x-article-url</code> avec la valeur « Élément répété », puis corps de la requête « Fichier » avec « Contenu de l’URL » (celui de l’action juste au-dessus).</li>
         </ul></li>
       <li>Touche ▶ pour l’essayer. Raccourcis demande l’accès à chaque site : choisis « Toujours autoriser ». Reviens ici : l’heure du passage s’affiche en haut.</li>
     </ol>
