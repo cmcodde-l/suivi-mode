@@ -1,7 +1,8 @@
 // Service worker : l'app s'ouvre même hors connexion (dernière version en cache).
-const VERSION = "suivi-mode-v17";
+// Ne supprime que ses propres caches : l'app Wishlist (dossier wishlist/) partage la même origine.
+const VERSION = "suivi-mode-v18";
 const FICHIERS = [
-  "./", "./index.html", "./styles.css?v=17", "./app.js?v=17", "./supabase.js?v=17",
+  "./", "./index.html", "./styles.css?v=18", "./app.js?v=18", "./supabase.js?v=17",
   "./bricolage.woff2", "./manifest.webmanifest",
   "./icon-192.png", "./apple-touch-icon.png", "./favicon.png",
 ];
@@ -13,7 +14,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((cles) => Promise.all(cles.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((cles) => Promise.all(cles.filter((k) => k.startsWith("suivi-mode-") && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

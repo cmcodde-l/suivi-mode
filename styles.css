@@ -380,3 +380,4 @@ dialog#feuille::backdrop { background: rgba(29, 36, 51, .42); }
 }
 a.btn { color: var(--encre); }
 .carte { scroll-margin-top: 12px; }
+.lien-wishlist { display: block; margin: -8px 0 16px; color: var(--achat); font-weight: 600; text-decoration: none; }

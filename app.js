@@ -549,6 +549,7 @@ function vueWishlist() {
   const total = somme(aAcheter, (w) => w.prix);
   return `<header class="entete"><h1>Wishlist</h1>
       <button class="btn-plus" type="button" data-action="souhait-manuel" aria-label="Ajouter un article à la main">${ICONES.ajout}</button></header>
+    <a class="btn-lien lien-wishlist" href="wishlist/">Nouvelle app Wishlist : des idées dans le même esprit chez d’autres marques</a>
     <div class="bloc-tete"><h2>À acheter</h2>${aAcheter.length ? `<span class="discret">${pluriel(aAcheter.length, "article", "articles")}, ${prixRond(total)}</span>` : ""}</div>
     ${aAcheter.length ? `<div class="liste">${aAcheter.map((w) => ligneSouhait(w)).join("")}</div>
       <p class="legende">Touche un article pour ouvrir sa page, appui long pour le modifier.</p>`
